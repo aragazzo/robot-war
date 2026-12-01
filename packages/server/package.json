@@ -1,0 +1,21 @@
+{
+  "name": "@rbm/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.5.16",
+    "@hono/node-server": "2.1.6",
+    "@rbm/sim": "0.1.0",
+    "hono": "4.13.17",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "8.15.6"
+  }
+}

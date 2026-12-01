@@ -9,15 +9,32 @@
   <body>
     <header class="top">
       <h1>Robot Battle Maze</h1>
-      <nav class="views" role="tablist" aria-label="Screens">
+      <div id="account" class="account" hidden></div>
+      <nav class="views" role="tablist" aria-label="Screens" hidden>
         <button class="view-tab active" data-view="build" role="tab">Build</button>
         <button class="view-tab" data-view="garage" role="tab">Garage</button>
+        <button class="view-tab" data-view="ranked" role="tab">Ranked</button>
         <button class="view-tab" data-view="fight" role="tab">Fight</button>
       </nav>
     </header>
 
+    <!-- Sign in -->
+    <main id="view-auth" class="build auth">
+      <section class="card">
+        <h2 id="auth-title">Sign in</h2>
+        <p class="muted small">An account keeps your robot, builds and rating on the server, and lets you fight other players' builds.</p>
+        <form id="auth-form" class="auth-form">
+          <label class="field wide">Username <input name="username" autocomplete="username" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" /></label>
+          <label class="field wide">Password <input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200" /></label>
+          <p id="auth-error" class="msg error" role="alert" hidden></p>
+          <button type="submit" class="btn primary big" id="auth-submit">Sign in</button>
+          <button type="button" class="linkish" id="auth-switch">New here? Create an account</button>
+        </form>
+      </section>
+    </main>
+
     <!-- Build: edit the robot's behavior graph -->
-    <main id="view-build" class="build">
+    <main id="view-build" class="build" hidden>
       <section class="card build-head">
         <label class="field wide">Build name <input id="b-name" maxlength="40" autocomplete="off" /></label>
         <div class="robot-sum">
@@ -43,6 +60,9 @@
 
     <!-- Garage: level, credits, upgrades and challenges -->
     <main id="view-garage" class="build" hidden></main>
+
+    <!-- Ranked: rating, matches, leaderboard -->
+    <main id="view-ranked" class="build" hidden></main>
 
     <!-- Fight: watch a practice match -->
     <main id="view-fight" class="layout" hidden>
@@ -73,13 +93,16 @@
       <section class="side">
         <div class="tabs" role="tablist">
           <button class="tab active" data-tab="events" role="tab">Events</button>
-          <button class="tab" data-tab="robots" role="tab">Robots</button>
+          <button class="tab" data-tab="trace" role="tab">Trace</button>
+          <button class="tab" data-tab="robots" role="tab">Practice</button>
         </div>
 
         <div id="tab-events" class="panel">
           <label class="check"><input id="show-actions" type="checkbox" /> Show every action change</label>
           <ol id="events" class="events"></ol>
         </div>
+
+        <div id="tab-trace" class="panel" hidden></div>
 
         <div id="tab-robots" class="panel" hidden>
           <form id="setup">

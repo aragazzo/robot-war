@@ -1,7 +1,7 @@
 # Robot Battle Maze
 
 A 1v1 game where players design a robot's behavior and loadout, then watch it fight in a maze.
-This repo holds milestones 1 to 3: the deterministic match simulation, a 2D match viewer, the behavior graph editor, and upgrades: stats, three guns, two equipment modules, levels 1 to 10 and credits.
+This repo holds milestones 1 to 4: the deterministic match simulation, a 2D match viewer, the behavior graph editor, upgrades and levels, and the online layer: accounts, async ranked matches against other players' builds, ratings and replays with a graph trace.
 
 ## Layout
 
@@ -13,13 +13,20 @@ This repo holds milestones 1 to 3: the deterministic match simulation, a 2D matc
   - `src/brains.ts` - the M1 test brains (Hunter, Camper, Duelist), also offered as bots
   - `src/graph.ts` - behavior graphs (M2): node catalog, validation, node budget, compile to a brain, starter templates
   - `src/progression.ts` - upgrades and levels (M3): stat and gun tiers, costs, power budget, XP, rewards, unlocks, challenge bots
+  - `src/record.ts` - match records (M4): two frozen robot snapshots + seed, run the same way on server and client
   - `src/maps.ts` - the 21 x 21 M1 map
   - `test/` - acceptance tests from spec section 12.11, plus unit tests
 - `packages/client` - the web client (Phaser + Vite). Build screen (graph editor) and Fight screen (match viewer).
   - `src/editor.ts` - the touch-first graph editor
   - `src/garage.ts` - the Garage: upgrades, guns, equipment, challenges
+  - `src/ranked.ts` - the Ranked screen: find a match, your matches, leaderboard
+  - `src/trace.ts` - the replay graph trace
+  - `src/api.ts` - calls to the server
   - `src/model.ts` - edit operations on a graph (insert, move, delete, duplicate)
-  - `src/store.ts` - builds and the robot profile saved in this browser
+  - `src/store.ts` - the draft build kept in this browser
+- `packages/server` - the Node.js server (Hono): accounts, the robot and builds, challenges, ranked, replays
+  - `src/app.ts` - HTTP routes; `src/game.ts` - matchmaking, Elo, rewards; `src/auth.ts` - accounts and sessions
+  - `src/db.ts` - PostgreSQL schema, and the PGlite / pg drivers
   - `src/scene.ts` - the Phaser scene: maze, robots, HP bars, shot flashes, vision cones tinted by perception state, fog view
   - `src/main.ts` - page wiring: screens, playback controls, event list, stats form
 - `scripts/demo.ts` - runs Hunter vs Camper and prints the event log
@@ -34,9 +41,47 @@ npm install
 npm test          # all tests (the 1,000-run determinism test takes about 20 seconds)
 npm run typecheck
 npm run demo
-npm run dev       # viewer at http://localhost:5173
-npm run build     # static viewer in packages/client/dist
+npm run dev       # server and client; open http://localhost:5173
+npm run build     # static client in packages/client/dist
+npm start         # build, then serve the client and API together on http://localhost:8787
 ```
+
+`npm run dev` needs no database install: the server uses PGlite, a PostgreSQL engine that runs inside Node,
+and keeps its data in `data/pglite` (delete that folder to start over).
+On a phone on the same Wi-Fi, open the Network address Vite prints.
+
+## Online (M4)
+
+Everything that pays rewards or changes a rating runs on the server, from the build the player sends. The client
+never reports a result. Every server match is stored as a record (simulation version, seed, map, spawn side and a
+frozen snapshot of both robots: brain, loadout, level), so a replay is the client running the same record again. The
+Fight screen says "Replay verified" when its `stateHash` matches the server's.
+
+| | |
+| --- | --- |
+| Accounts | Username and password. Passwords hashed with scrypt; sessions are random tokens in an HttpOnly, SameSite=Lax cookie, stored only as hashes. Sign-in and sign-up are rate limited per IP |
+| Robot and builds | The robot (level, credits, upgrades) and saved builds live on the server. Garage changes are applied by the server with the same rules. The build being edited stays in the browser. Builds saved in the browser before M4 are uploaded once at sign-up or sign-in |
+| Ranked (async) | "Find a match" locks your current build as a snapshot and fights the latest locked build of another player within 3 levels, closest in rating (band 100, widening to 200, 400, 800, then anyone). Your snapshot becomes your defense: others fight it while you are away, and you see those matches too. Defenders get the rating change, not XP or credits |
+| House bots | One per challenge bot, defending in ranked so a new server is never empty. They only meet players within 1 level |
+| Rating | Elo, K = 32, starting at 1000. Both sides move |
+| Rewards | As for challenges, plus 100 credits for the first win of each UTC day |
+| Replays | Public by their unguessable id, so a link (`#match=<id>`) can be shared. The Trace tab shows each robot's graph with the path in control highlighted as the replay plays, each node's share of the match, damage dealt and taken, shots hit, time Aware and time blind (the enemy is Aware of you and you are not) |
+
+Changing match rules means bumping `SIM_VERSION` (now 0.4.0); records made on another version cannot be replayed.
+
+### Running it for other people
+
+`npm start` serves the built client and the API from one process. Settings are environment variables:
+
+| Variable | Meaning |
+| --- | --- |
+| `PORT` | Port (default 8787) |
+| `DATABASE_URL` | PostgreSQL connection string. Without it, PGlite stores data in `DATA_DIR` |
+| `DATA_DIR` | PGlite data folder (default `data/pglite`). Fine for one small server; use PostgreSQL for anything shared |
+| `SECURE_COOKIES=1` | Set when the site is served over HTTPS |
+| `TRUST_PROXY=1` | Set behind a reverse proxy that sets `X-Forwarded-For`, so rate limits see real client addresses |
+
+The schema is created and upgraded automatically at start. Rate limits are kept in memory, so run one server process.
 
 ## Behavior graphs (M2)
 
@@ -83,7 +128,7 @@ pellet, down to 1, so it hurts Scatter and Pulse most. Accuracy rolls use the ma
 fire while it is up; ready again 15 s after it drops. Repair kit: once per match, 25% of max hull over 5 s. Each adds an
 action node and a condition node; the editor greys them out until the module is equipped.
 
-**Challenges.** Ten bots, one per level, with brains from the templates and upgrades worth roughly what a player can
+**Challenges.** Run on the server (M4). Ten bots, one per level, with brains from the templates and upgrades worth roughly what a player can
 afford at that level. A challenge fight uses a new seed each time and a random spawn side. `npm run balance` shows
 which typical builds beat which bot: from level 3 on, no single build beats them all.
 
@@ -111,6 +156,6 @@ browser as `npm run demo` does in Node, which is the browser half of the determi
 
 ## Not built yet
 
-Accounts, ranked matches against other players' builds and the replay graph trace (M4). Mines, audio sensor,
-radar, stealth treads, the Rail and Launcher guns, and levels above 10. Progress is stored in the browser, so it can be
-edited by hand until it moves to the server in M4.
+Live duels, friend challenges, tournaments and seasons. Mines, audio sensor, radar, stealth treads, the Rail and
+Launcher guns, and levels above 10. More mazes, the isometric art pass, the onboarding tutorial and the balance pass (M5).
+Password reset and account deletion.

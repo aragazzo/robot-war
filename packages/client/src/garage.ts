@@ -37,8 +37,15 @@ import {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const fmt = (n: number) => n.toLocaleString('en-US');
 
+export type GarageOp =
+  | { type: 'upgradeStat' | 'refundStat'; key: StatKey }
+  | { type: 'upgradeGun' | 'refundGun'; gun: GunKey; key: string }
+  | { type: 'buyGun' | 'equipGun'; gun: GunKey }
+  | { type: 'buyModule' | 'toggleModule'; module: Module };
+
 export interface GarageHooks {
-  onChange(p: Profile): void;
+  /** Send a Garage operation to the server; resolves with the server's profile. */
+  onOp(op: GarageOp): Promise<Profile>;
   onChallenge(c: Challenge): void;
   canFight(): string | null; // why the current build cannot fight, or null
 }
@@ -65,16 +72,26 @@ export class Garage {
     this.render();
   }
 
-  private apply(r: Result): void {
-    if (!r.ok) {
-      this.flash = r.reason;
+  private busy = false;
+
+  /** Check locally first for an instant answer, then let the server, which decides, apply it. */
+  private async apply(op: GarageOp, local: Result): Promise<void> {
+    if (!local.ok) {
+      this.flash = local.reason;
       this.render();
       return;
     }
-    this.flash = '';
-    this.profile = r.profile;
-    this.hooks.onChange(this.profile);
-    this.render();
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      this.profile = await this.hooks.onOp(op);
+      this.flash = '';
+    } catch (e) {
+      this.flash = e instanceof Error ? e.message : String(e);
+    } finally {
+      this.busy = false;
+      this.render();
+    }
   }
 
   private onClick(ev: MouseEvent): void {
@@ -82,14 +99,15 @@ export class Garage {
     if (!b || b.disabled) return;
     const p = this.profile;
     const d = b.dataset;
-    if (d.up) this.apply(upgradeStat(p, d.up as StatKey));
-    else if (d.down) this.apply(refundStat(p, d.down as StatKey));
-    else if (d.gunUp) this.apply(upgradeGun(p, d.gun as GunKey, d.gunUp));
-    else if (d.gunDown) this.apply(refundGun(p, d.gun as GunKey, d.gunDown));
-    else if (d.buyGun) this.apply(buyGun(p, d.buyGun as GunKey));
-    else if (d.equipGun) this.apply(equipGun(p, d.equipGun as GunKey));
-    else if (d.buyModule) this.apply(buyModule(p, d.buyModule as Module));
-    else if (d.toggleModule) this.apply(toggleModule(p, d.toggleModule as Module));
+    const gun = d.gun as GunKey;
+    if (d.up) void this.apply({ type: 'upgradeStat', key: d.up as StatKey }, upgradeStat(p, d.up as StatKey));
+    else if (d.down) void this.apply({ type: 'refundStat', key: d.down as StatKey }, refundStat(p, d.down as StatKey));
+    else if (d.gunUp) void this.apply({ type: 'upgradeGun', gun, key: d.gunUp }, upgradeGun(p, gun, d.gunUp));
+    else if (d.gunDown) void this.apply({ type: 'refundGun', gun, key: d.gunDown }, refundGun(p, gun, d.gunDown));
+    else if (d.buyGun) void this.apply({ type: 'buyGun', gun: d.buyGun as GunKey }, buyGun(p, d.buyGun as GunKey));
+    else if (d.equipGun) void this.apply({ type: 'equipGun', gun: d.equipGun as GunKey }, equipGun(p, d.equipGun as GunKey));
+    else if (d.buyModule) void this.apply({ type: 'buyModule', module: d.buyModule as Module }, buyModule(p, d.buyModule as Module));
+    else if (d.toggleModule) void this.apply({ type: 'toggleModule', module: d.toggleModule as Module }, toggleModule(p, d.toggleModule as Module));
     else if (d.challenge) {
       const c = CHALLENGES.find((x) => x.key === d.challenge);
       if (c) this.hooks.onChallenge(c);

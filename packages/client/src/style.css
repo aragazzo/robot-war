@@ -447,3 +447,29 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
 .reward.loss { background: #3a1717; }
 .reward.draw { background: #33300f; }
 .lvlup { color: #ffd24a; }
+
+/* ---------- M4: accounts, ranked, trace ---------- */
+
+.account { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin-left: auto; margin-right: 8px; }
+.account b { color: var(--text); }
+@media (max-width: 520px) { .account { order: 3; width: 100%; margin: 0; } }
+.auth { max-width: 440px; }
+.auth-form { display: grid; gap: 12px; }
+.btn.big { min-height: 48px; font-size: 15px; }
+.board { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; counter-reset: rank; }
+.board li { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 6px; counter-increment: rank; }
+.board li::before { content: counter(rank); color: var(--muted); font-variant-numeric: tabular-nums; }
+.board li.me { background: #223154; }
+.board .name { overflow-wrap: anywhere; }
+.ch.match .ch-lvl { font-size: 13px; }
+
+.tr-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 12px 0; }
+.tr-stats div { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; }
+.tr-stats dt { font-size: 12px; color: var(--muted); }
+.tr-stats dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tr-tree { max-height: 55vh; overflow-y: auto; }
+.tr-tree .sub { margin-left: 4px; }
+.tr-row { min-height: 36px; }
+.tr-row .body { cursor: default; }
+.tr-row.never { opacity: 0.5; }
+.tr-row.on { border-color: var(--warn); background: #3a3410; box-shadow: 0 0 0 1px var(--warn) inset; }

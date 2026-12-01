@@ -7,3 +7,4 @@ export { losClear, bfsPath, tileOf, centerOf, UNKNOWN, KNOWN_FLOOR, KNOWN_WALL }
 export { bearing, inCone, angleDiff, turnToward } from './trig';
 export * from './graph';
 export * from './progression';
+export * from './record';
