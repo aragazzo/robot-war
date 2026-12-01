@@ -8,8 +8,10 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p packages/sim --noEmit",
-    "demo": "tsx scripts/demo.ts"
+    "typecheck": "tsc -p packages/sim --noEmit && tsc -p packages/client --noEmit",
+    "demo": "tsx scripts/demo.ts",
+    "dev": "npm run dev -w @rbm/client",
+    "build": "npm run build -w @rbm/client"
   },
   "devDependencies": {
     "tsx": "^4.19.0",

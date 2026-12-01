@@ -82,9 +82,17 @@ export interface RobotFrame {
   hp: number;
 }
 
+export type PerceptionState = 'unaware' | 'reacting' | 'aware';
+
+/** Per-tick robot data for the viewer. Not part of the state hash. */
+export interface FrameRobot extends RobotFrame {
+  perception: PerceptionState;
+  revealed: number[]; // tile indices this robot learned about this tick (for the fog view)
+}
+
 export interface Frame {
   tick: number;
-  robots: [RobotFrame, RobotFrame];
+  robots: [FrameRobot, FrameRobot];
 }
 
 export type EventType =

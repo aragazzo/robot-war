@@ -1,6 +1,6 @@
 // Unit tests for the building blocks.
 import { describe, expect, it } from 'vitest';
-import { M1_MAP, angleDiff, bearing, inCone, losClear, parseMap, spawnAt, turnToward } from '../src/index';
+import { M1_MAP, SIM_VERSION, angleDiff, bearing, camper, duelist, hunter, inCone, losClear, parseMap, runMatch, spawnAt, turnToward } from '../src/index';
 
 describe('trig', () => {
   it('bearing returns exact compass directions', () => {
@@ -94,5 +94,44 @@ describe('M1 map', () => {
     }
     expect(seen.size).toBe(M1_MAP.tiles.filter((t) => t === 0).length);
     expect(seen.has(19 * w + 19)).toBe(true);
+  });
+});
+
+describe('viewer frame data', () => {
+  it('frames carry each robot\'s perception state', () => {
+    const map = parseMap(['#######', '#.....#', '#######'], [spawnAt(1, 1, 0), spawnAt(4, 1, 180)]);
+    const out = runMatch({
+      simVersion: SIM_VERSION,
+      seed: 1,
+      map,
+      builds: [
+        { name: 'A', brain: duelist },
+        { name: 'B', brain: duelist, stats: { reaction: 6 } },
+      ],
+    });
+    expect(out.frames[0].robots.map((r) => r.perception)).toEqual(['reacting', 'reacting']);
+    expect(out.frames[6].robots.map((r) => r.perception)).toEqual(['reacting', 'aware']);
+    expect(out.frames[12].robots.map((r) => r.perception)).toEqual(['aware', 'aware']);
+  });
+
+  it('revealed tiles across all frames add up to what each robot knows at the end', () => {
+    const out = runMatch({
+      simVersion: SIM_VERSION,
+      seed: 1,
+      map: M1_MAP,
+      builds: [
+        { name: 'Hunter', brain: hunter },
+        { name: 'Camper', brain: camper },
+      ],
+    });
+    for (let r = 0; r < 2; r++) {
+      const revealed = new Set<number>();
+      for (const f of out.frames) for (const idx of f.robots[r].revealed) {
+        expect(revealed.has(idx)).toBe(false); // each tile is revealed once
+        revealed.add(idx);
+      }
+      const known = out.finalState.robots[r].known.flatMap((k, idx) => (k !== 0 ? [idx] : []));
+      expect([...revealed].sort((a, b) => a - b)).toEqual(known);
+    }
   });
 });

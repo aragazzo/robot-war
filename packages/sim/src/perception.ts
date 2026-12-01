@@ -1,7 +1,5 @@
 // Perception state machine (spec 12.6): seeing the enemy and knowing about it are separate.
-import { QUICK_REACQUIRE_TICKS } from './types';
-
-export type PerceptionState = 'unaware' | 'reacting' | 'aware';
+import { QUICK_REACQUIRE_TICKS, type PerceptionState } from './types';
 
 export interface Perception {
   state: PerceptionState;

@@ -52,6 +52,7 @@ interface Robot {
   gunState: GunState;
   known: Int8Array;
   seen: Uint8Array; // tiles whose center has been in direct view
+  revealed: number[]; // tile indices learned this tick
   knownVersion: number; // bumps whenever `known` changes (invalidates cached paths)
   pathCache: { key: string; path: TilePos[] | null } | null;
   enemyPos: { x: number; y: number } | null; // where the enemy is, while Aware
@@ -80,6 +81,7 @@ function makeRobot(input: MatchInput, i: 0 | 1): Robot {
     gunState: { phase: 'ready', remaining: 0 },
     known: new Int8Array(input.map.width * input.map.height),
     seen: new Uint8Array(input.map.width * input.map.height),
+    revealed: [],
     knownVersion: 0,
     pathCache: null,
     enemyPos: null,
@@ -106,6 +108,7 @@ function markKnown(map: GameMap, r: Robot, tx: number, ty: number): void {
   const idx = ty * map.width + tx;
   if (r.known[idx] !== UNKNOWN) return;
   r.known[idx] = isWall(map, tx, ty) ? KNOWN_WALL : KNOWN_FLOOR;
+  r.revealed.push(idx);
   r.knownVersion++;
 }
 
@@ -373,13 +376,12 @@ export function runMatch(input: MatchInput): MatchOutput {
     }
 
     // Frame and hash for this tick.
-    frames.push({
-      tick,
-      robots: [
-        { x: robots[0].x, y: robots[0].y, heading: robots[0].heading, hp: robots[0].hp },
-        { x: robots[1].x, y: robots[1].y, heading: robots[1].heading, hp: robots[1].hp },
-      ],
-    });
+    const frameRobot = (r: Robot) => {
+      const f = { x: r.x, y: r.y, heading: r.heading, hp: r.hp, perception: r.perception.state, revealed: r.revealed };
+      r.revealed = [];
+      return f;
+    };
+    frames.push({ tick, robots: [frameRobot(robots[0]), frameRobot(robots[1])] });
     hasher.add(tick);
     for (const r of robots) {
       hasher.add(r.x);

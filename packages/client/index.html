@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Robot Battle Maze</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <h1>Robot Battle Maze</h1>
+      <span class="sub">M1 match viewer</span>
+    </header>
+
+    <main class="layout">
+      <section class="stage">
+        <div id="game" class="game"></div>
+
+        <div id="result" class="result" aria-live="polite"></div>
+
+        <div class="transport">
+          <button id="play" class="btn primary" aria-label="Play">Play</button>
+          <div class="speeds" role="group" aria-label="Playback speed">
+            <button class="btn speed active" data-speed="1">1x</button>
+            <button class="btn speed" data-speed="2">2x</button>
+            <button class="btn speed" data-speed="4">4x</button>
+          </div>
+          <span id="clock" class="clock">0.00 s</span>
+        </div>
+        <input id="scrub" class="scrub" type="range" min="0" max="0" value="0" aria-label="Match time" />
+
+        <div class="fog" role="group" aria-label="Fog of war">
+          <span class="label">View</span>
+          <button class="btn fogbtn active" data-fog="off">All</button>
+          <button class="btn fogbtn" data-fog="0">What A knows</button>
+          <button class="btn fogbtn" data-fog="1">What B knows</button>
+        </div>
+      </section>
+
+      <section class="side">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="events" role="tab">Events</button>
+          <button class="tab" data-tab="robots" role="tab">Robots</button>
+        </div>
+
+        <div id="tab-events" class="panel">
+          <label class="check"><input id="show-actions" type="checkbox" /> Show every action change</label>
+          <ol id="events" class="events"></ol>
+        </div>
+
+        <div id="tab-robots" class="panel" hidden>
+          <form id="setup">
+            <div class="robots">
+              <fieldset class="robot" data-robot="0"></fieldset>
+              <fieldset class="robot" data-robot="1"></fieldset>
+            </div>
+            <div class="run-row">
+              <label class="field small">Seed <input name="seed" type="number" value="1" step="1" /></label>
+              <button type="submit" class="btn primary">Run match</button>
+              <button type="button" id="reset" class="btn">Reset stats</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
