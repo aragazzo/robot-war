@@ -1,47 +1,78 @@
-// Page wiring. Build screen: the behavior graph editor and saved builds. Fight screen: runs a
-// practice match with the simulation core, hands it to the Phaser scene, and drives the controls.
+// Page wiring. Build: the behavior graph editor and saved builds. Garage: upgrades and challenges.
+// Fight: runs a match with the simulation core, hands it to the Phaser scene, and drives the controls.
 import Phaser from 'phaser';
 import {
-  BASE_STATS,
+  CHALLENGES,
+  GUN_INFO,
   M1_MAP,
+  MAX_NODE_BUDGET,
+  MODULE_INFO,
   SIM_VERSION,
   TEMPLATES,
   TICKS_PER_SECOND,
-  camper,
+  applyResult,
   compileGraph,
   describeNode,
-  duelist,
   hasErrors,
-  hunter,
   idle,
+  lockedNodes,
+  loadoutOf,
+  newProfile,
   runMatch,
+  unlocksAt,
   validateGraph,
   walk,
   type Brain,
   type BrainGraph,
   type Build,
+  type Challenge,
+  type GameMap,
+  type Loadout,
   type MatchEvent,
-  type Stats,
+  type Outcome,
+  type Profile,
+  type ValidateOptions,
 } from '@rbm/sim';
 import { MatchScene, TILE_PX, buildReplay, type FogMode } from './scene';
 import { GraphEditor } from './editor';
-import { clampProcessor, loadBuilds, loadDraft, newBuild, saveBuilds, saveDraft, type SavedBuild } from './store';
+import { Garage, loadoutSummary } from './garage';
+import { loadBuilds, loadDraft, loadProfile, newBuild, nextSeed, saveBuilds, saveDraft, saveProfile, type SavedBuild } from './store';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const LETTERS = ['A', 'B'];
 
-// ---------- Brains on offer ----------
-
-const BOTS: Record<string, { label: string; brain: Brain }> = {
-  hunter: { label: 'Hunter', brain: hunter },
-  camper: { label: 'Camper', brain: camper },
-  duelist: { label: 'Duelist', brain: duelist },
-  idle: { label: 'Idle', brain: idle },
-};
-
 let draft: SavedBuild = loadDraft();
 let saved: SavedBuild[] = loadBuilds();
+let profile: Profile = loadProfile();
+
+// ---------- Loadouts and brains ----------
+
+interface Robot {
+  label: string;
+  level: number;
+  loadout: Loadout;
+}
+
+/** A loadout choice: "me" (the Garage robot), "base" (no upgrades) or "ch:<key>" (a challenge bot). */
+function resolveLoadout(value: string): Robot {
+  if (value.startsWith('ch:')) {
+    const c = CHALLENGES.find((x) => `ch:${x.key}` === value);
+    if (c) return { label: `${c.name} loadout`, level: c.level, loadout: loadoutOf(c.profile) };
+  }
+  if (value === 'base') return { label: 'Base robot', level: 1, loadout: loadoutOf(newProfile()) };
+  return { label: 'Your robot', level: profile.level, loadout: loadoutOf(profile) };
+}
+
+function rulesFor(r: Robot): ValidateOptions {
+  return { modules: r.loadout.modules, locked: lockedNodes(r.level) };
+}
+
+/** The player's own robot rules: Processor budget, equipped modules, nodes unlocked by level. */
+function myRules(): { budget: number; rules: ValidateOptions } {
+  const me = resolveLoadout('me');
+  return { budget: me.loadout.processor, rules: rulesFor(me) };
+}
 
 interface Resolved {
   label: string;
@@ -50,100 +81,119 @@ interface Resolved {
   error: string | null;
 }
 
-/** Turn a brain choice ("bot:hunter", "draft", "saved:<id>") into something runMatch can use. */
-function resolveBrain(value: string): Resolved {
-  if (value.startsWith('bot:')) {
-    const b = BOTS[value.slice(4)] ?? BOTS.hunter;
-    return { label: `${b.label} bot`, brain: b.brain, graph: null, error: null };
+/** A brain choice: "draft", "saved:<id>", "tpl:<template>" (bot brains) or "idle". */
+function resolveBrain(value: string, robot: Robot): Resolved {
+  if (value === 'idle') return { label: 'Idle bot', brain: idle, graph: null, error: null };
+  if (value.startsWith('tpl:')) {
+    const t = TEMPLATES.find((x) => `tpl:${x.key}` === value) ?? TEMPLATES[0];
+    const graph = t.make();
+    // Bot brains are not bound by a Processor budget.
+    return { label: `${t.name} bot`, brain: compileGraph(graph, MAX_NODE_BUDGET), graph, error: null };
   }
   const build = value === 'draft' ? draft : saved.find((s) => `saved:${s.id}` === value);
-  if (!build) return { label: 'Hunter bot', brain: hunter, graph: null, error: null };
-  const issues = validateGraph(build.graph, build.processor);
+  if (!build) return resolveBrain('tpl:hunter', robot);
+  const issues = validateGraph(build.graph, robot.loadout.processor, rulesFor(robot));
   const err = issues.find((i) => i.level === 'error');
-  if (err) return { label: build.name, brain: null, graph: build.graph, error: `“${build.name}” can't fight yet: ${err.message}` };
-  return { label: build.name, brain: compileGraph(build.graph, build.processor), graph: build.graph, error: null };
+  if (err) return { label: build.name, brain: null, graph: build.graph, error: `“${build.name}” can't run on ${robot.label.toLowerCase()}: ${err.message}` };
+  return { label: build.name, brain: compileGraph(build.graph, robot.loadout.processor), graph: build.graph, error: null };
 }
 
-function brainOptions(selected: string): string {
+function brainOptions(selected: string, mirrorLabel = false): string {
   const opt = (v: string, label: string) => `<option value="${esc(v)}"${v === selected ? ' selected' : ''}>${esc(label)}</option>`;
   return (
-    `<optgroup label="Your build">${opt('draft', `${draft.name} (editing)`)}</optgroup>` +
+    `<optgroup label="Your build">${opt('draft', mirrorLabel ? `${draft.name} (mirror match)` : `${draft.name} (editing)`)}</optgroup>` +
     (saved.length ? `<optgroup label="Saved builds">${saved.map((s) => opt(`saved:${s.id}`, s.name)).join('')}</optgroup>` : '') +
-    `<optgroup label="Bots">${Object.entries(BOTS).map(([k, b]) => opt(`bot:${k}`, `${b.label} bot`)).join('')}</optgroup>`
+    `<optgroup label="Bot brains">${TEMPLATES.map((t) => opt(`tpl:${t.key}`, `${t.name} bot`)).join('')}${opt('idle', 'Idle bot')}</optgroup>`
   );
 }
 
-// ---------- Stats form (Fight > Robots) ----------
-
-// Stats are edited in player-facing units (spec section 5) and converted to sim units (spec 12.1).
-interface StatField {
-  key: keyof Stats;
-  label: string;
-  unit: string;
-  step: number;
-  min: number;
-  max: number;
-  toUi(v: number): number;
-  toSim(v: number): number;
+function loadoutOptions(selected: string): string {
+  const opt = (v: string, label: string) => `<option value="${esc(v)}"${v === selected ? ' selected' : ''}>${esc(label)}</option>`;
+  return (
+    opt('me', `Your robot (level ${profile.level})`) +
+    opt('base', 'Base robot (no upgrades)') +
+    `<optgroup label="Challenge bots">${CHALLENGES.map((c) => opt(`ch:${c.key}`, `L${c.level} ${c.name}`)).join('')}</optgroup>`
+  );
 }
-const STAT_FIELDS: StatField[] = [
-  { key: 'reaction', label: 'Reaction time', unit: 'ms', step: 50, min: 50, max: 2000, toUi: (v) => v * 50, toSim: (v) => Math.round(v / 50) },
-  { key: 'sensorRange', label: 'Sensor range', unit: 'tiles', step: 0.5, min: 1, max: 15, toUi: (v) => v / 1000, toSim: (v) => Math.round(v * 1000) },
-  { key: 'fov', label: 'Field of view', unit: '°', step: 5, min: 10, max: 180, toUi: (v) => v, toSim: (v) => Math.round(v) },
-  { key: 'moveSpeed', label: 'Move speed', unit: 'tiles/s', step: 0.1, min: 0.2, max: 6, toUi: (v) => v / 50, toSim: (v) => Math.round(v * 50) },
-  { key: 'turnSpeed', label: 'Turn speed', unit: '°/s', step: 20, min: 20, max: 720, toUi: (v) => v * 20, toSim: (v) => Math.round(v / 20) },
-  { key: 'hull', label: 'Hull', unit: 'HP', step: 10, min: 10, max: 500, toUi: (v) => v, toSim: (v) => Math.round(v) },
-];
 
-function buildStatsForm(): void {
+function robotSummary(r: Robot): string {
+  const l = r.loadout;
+  const mods = l.modules.map((m) => MODULE_INFO[m].label).join(' + ');
+  return `${GUN_INFO[gunKeyOf(l)].label}${mods ? ` · ${mods}` : ''} · ${l.stats.hull} HP · armor ${l.stats.armor} · reaction ${l.stats.reaction * 50} ms · ${l.processor} nodes`;
+}
+
+function gunKeyOf(l: Loadout): keyof typeof GUN_INFO {
+  const name = l.gun.name.toLowerCase();
+  return (name in GUN_INFO ? name : 'blaster') as keyof typeof GUN_INFO;
+}
+
+// ---------- Fight > Robots form ----------
+
+function buildRobotsForm(): void {
   for (const fs of document.querySelectorAll<HTMLFieldSetElement>('fieldset.robot')) {
     const i = Number(fs.dataset.robot);
-    const current = fs.querySelector<HTMLSelectElement>('select')?.value ?? (i === 0 ? 'draft' : 'bot:camper');
+    const brain = fs.querySelector<HTMLSelectElement>('select[name^="brain"]')?.value ?? (i === 0 ? 'draft' : 'tpl:camper');
+    const loadout = fs.querySelector<HTMLSelectElement>('select[name^="loadout"]')?.value ?? (i === 0 ? 'me' : 'base');
     fs.innerHTML =
       `<legend>Robot ${LETTERS[i]}</legend>` +
-      `<label class="field">Brain <select name="brain${i}">${brainOptions(current)}</select></label>` +
-      STAT_FIELDS.map(
-        (f) =>
-          `<label class="field">${f.label} <span class="unit">(${f.unit})</span>` +
-          `<input name="${f.key}${i}" type="number" step="${f.step}" min="${f.min}" max="${f.max}" value="${f.toUi(BASE_STATS[f.key])}" /></label>`,
-      ).join('');
+      `<label class="field">Brain <select name="brain${i}">${brainOptions(brain)}</select></label>` +
+      `<label class="field">Loadout <select name="loadout${i}">${loadoutOptions(loadout)}</select></label>` +
+      `<p class="muted small loadout-sum">${esc(robotSummary(resolveLoadout(loadout)))}</p>`;
   }
 }
 
-/** Refresh the brain lists after builds change, keeping the current choices. */
-function refreshBrainSelects(): void {
+function setRobot(i: number, brain: string, loadout: string): void {
+  const b = document.querySelector<HTMLSelectElement>(`select[name="brain${i}"]`)!;
+  const l = document.querySelector<HTMLSelectElement>(`select[name="loadout${i}"]`)!;
+  b.value = brain;
+  l.value = loadout;
+  l.closest('fieldset')!.querySelector('.loadout-sum')!.textContent = robotSummary(resolveLoadout(loadout));
+}
+
+/** Refresh every brain and loadout list after builds or the profile change, keeping the choices. */
+function refreshSelects(): void {
   for (const sel of document.querySelectorAll<HTMLSelectElement>('select[name^="brain"], #b-opp')) {
     const v = sel.value;
-    const isOpp = sel.id === 'b-opp';
-    sel.innerHTML = brainOptions(v);
-    if (isOpp) sel.querySelector('option[value="draft"]')!.textContent = `${draft.name} (mirror match)`;
-    if (!sel.value) sel.value = isOpp ? 'bot:hunter' : 'draft';
+    sel.innerHTML = brainOptions(v, sel.id === 'b-opp');
+    if (!sel.value) sel.value = sel.id === 'b-opp' ? 'tpl:hunter' : 'draft';
+  }
+  for (const sel of document.querySelectorAll<HTMLSelectElement>('select[name^="loadout"]')) {
+    const v = sel.value;
+    sel.innerHTML = loadoutOptions(v);
+    sel.closest('fieldset')!.querySelector('.loadout-sum')!.textContent = robotSummary(resolveLoadout(sel.value));
   }
 }
 
-function readSetup(): { builds: [Build, Build]; stats: [Stats, Stats]; names: [string, string]; graphs: (BrainGraph | null)[]; seed: number; error: string | null } {
+interface Setup {
+  builds: [Build, Build];
+  robots: [Robot, Robot];
+  names: [string, string];
+  graphs: (BrainGraph | null)[];
+  seed: number;
+  map: GameMap;
+  error: string | null;
+}
+
+function readSetup(): Setup {
   const data = new FormData($<HTMLFormElement>('#setup'));
-  const stats: Stats[] = [];
   const builds: Build[] = [];
+  const robots: Robot[] = [];
   const names: string[] = [];
   const graphs: (BrainGraph | null)[] = [];
   let error: string | null = null;
   for (let i = 0; i < 2; i++) {
-    const s: Stats = { ...BASE_STATS };
-    for (const f of STAT_FIELDS) {
-      const raw = Number(data.get(`${f.key}${i}`));
-      const ui = Number.isFinite(raw) ? Math.min(f.max, Math.max(f.min, raw)) : f.toUi(BASE_STATS[f.key]);
-      s[f.key] = Math.max(1, f.toSim(ui));
-    }
-    const r = resolveBrain(String(data.get(`brain${i}`) ?? 'bot:hunter'));
+    const robot = resolveLoadout(String(data.get(`loadout${i}`) ?? 'me'));
+    const r = resolveBrain(String(data.get(`brain${i}`) ?? 'tpl:hunter'), robot);
     error ??= r.error;
-    stats.push(s);
+    robots.push(robot);
     names.push(`${r.label} (${LETTERS[i]})`);
     graphs.push(r.graph);
-    builds.push({ name: names[i], stats: s, brain: r.brain ?? idle });
+    builds.push({ name: names[i], stats: robot.loadout.stats, gun: robot.loadout.gun, modules: robot.loadout.modules, brain: r.brain ?? idle });
   }
   const seed = Math.trunc(Number(data.get('seed'))) || 0;
-  return { builds: builds as [Build, Build], stats: stats as [Stats, Stats], names: names as [string, string], graphs, seed, error };
+  // The fixed path-finding order makes the two spawns slightly different, so fights can swap them.
+  const map: GameMap = data.get('swap') ? { ...M1_MAP, spawns: [M1_MAP.spawns[1], M1_MAP.spawns[0]] } : M1_MAP;
+  return { builds: builds as [Build, Build], robots: robots as [Robot, Robot], names: names as [string, string], graphs, seed, map, error };
 }
 
 // ---------- Event list ----------
@@ -181,9 +231,18 @@ function describe(e: MatchEvent, names: [string, string], graphs: (BrainGraph | 
     case 'cancel':
       return 'cancels the shot';
     case 'shot':
+      if (typeof d.pellets === 'number') return d.pellets > 0 ? `<span class="hit">fires: ${d.pellets} of 5 pellets hit</span>` : '<span class="miss">fires: all pellets miss</span>';
       return d.hit ? '<span class="hit">fires: hit</span>' : '<span class="miss">fires: miss</span>';
     case 'damage':
       return `<span class="dmg">takes ${d.amount} damage, ${d.hp} HP left</span>`;
+    case 'blocked':
+      return '<span class="shield">shield blocks a shot</span>';
+    case 'shield':
+      return '<span class="shield">raises its shield</span>';
+    case 'repair':
+      return '<span class="hit">uses its repair kit</span>';
+    case 'overheat':
+      return '<span class="dmg">gun overheats</span>';
     case 'destroyed':
       return '<span class="dmg">is destroyed</span>';
     case 'end': {
@@ -222,7 +281,7 @@ function markEvents(tick: number, follow: boolean): void {
   let latest: HTMLLIElement | null = null;
   for (const it of eventItems) {
     const past = it.tick <= tick;
-    it.li.classList.toggle('future', !past);
+    it.li.classList.toggle('future', !past); // hidden: no spoilers before the replay gets there
     it.li.classList.toggle('now', it.tick === tick);
     if (past && !it.li.hidden) latest = it.li;
   }
@@ -236,9 +295,9 @@ function markEvents(tick: number, follow: boolean): void {
 // ---------- Fight screen ----------
 
 let scene: MatchScene | null = null;
-let pendingRun = false;
-let runMatchNow: () => void = () => {
-  pendingRun = true;
+let pending: { challenge?: Challenge } | null = null;
+let runFight: (opts?: { challenge?: Challenge }) => void = (opts) => {
+  pending = opts ?? {};
 };
 
 function startViewer(s: MatchScene): void {
@@ -246,14 +305,20 @@ function startViewer(s: MatchScene): void {
   const scrub = $<HTMLInputElement>('#scrub');
   const clock = $<HTMLSpanElement>('#clock');
   const playBtn = $<HTMLButtonElement>('#play');
+  const result = $<HTMLDivElement>('#result');
   let playing = false;
   let endTick = 0;
+  let reveal = '';
 
   s.attach({
     onTick(tick) {
       scrub.value = String(tick);
       clock.textContent = `${fmtTime(tick)} / ${fmtTime(endTick)}`;
       markEvents(tick, playing);
+      if (reveal && tick >= endTick) {
+        result.innerHTML = reveal;
+        reveal = '';
+      }
     },
     onPlaying(p) {
       playing = p;
@@ -262,24 +327,45 @@ function startViewer(s: MatchScene): void {
     },
   });
 
-  runMatchNow = () => {
-    const { builds, stats, names, graphs, seed, error } = readSetup();
+  runFight = (opts = {}) => {
+    const { builds, robots, names, graphs, seed, map, error } = readSetup();
     if (error) {
-      $<HTMLDivElement>('#result').innerHTML = `<span class="bad">${esc(error)}</span> Fix it on the Build screen.`;
+      result.innerHTML = `<span class="bad">${esc(error)}</span> Fix it on the Build screen.`;
       return;
     }
     const t0 = performance.now();
-    const out = runMatch({ simVersion: SIM_VERSION, seed, map: M1_MAP, builds });
+    const out = runMatch({ simVersion: SIM_VERSION, seed, map, builds });
     const took = performance.now() - t0;
     endTick = out.endTick;
     scrub.max = String(out.frames.length - 1);
+
+    const c = opts.challenge;
     const who = out.winner === 'draw' ? 'Draw' : `${esc(names[out.winner])} wins`;
-    $<HTMLDivElement>('#result').innerHTML =
+    let rewardHtml = '';
+    if (c) {
+      // Rewards are granted now, so closing the page mid-replay loses nothing; they are shown at the end.
+      const outcome: Outcome = out.winner === 0 ? 'win' : out.winner === 1 ? 'loss' : 'draw';
+      const before = profile.level;
+      const r = applyResult(profile, outcome, c.level, c.key);
+      setProfile(r.profile);
+      const ups = r.levelsGained
+        ? ` <b class="lvlup">Level ${r.profile.level}!</b> ${esc(
+            Array.from({ length: r.levelsGained }, (_, k) => unlocksAt(before + k + 1))
+              .flat()
+              .join(' · ') || '',
+          )}`
+        : '';
+      rewardHtml = `<div class="reward ${outcome}"><b>${outcome === 'win' ? 'Victory' : outcome === 'loss' ? 'Defeat' : 'Draw'}</b> vs ${esc(c.name)}: +${r.xp} XP, +${r.credits} credits.${ups}</div>`;
+    }
+    const final =
+      rewardHtml +
       `<strong>${who}</strong> · ${out.reason} at ${fmtTime(out.endTick)} · ` +
       `HP ${out.finalState.robots[0].hp} / ${out.finalState.robots[1].hp} · ` +
       `hash <span class="hash">${out.stateHash}</span> · simulated in ${took.toFixed(1)} ms`;
+    reveal = final;
+    result.innerHTML = `${c ? `Challenge: ${esc(c.name)} (L${c.level})` : 'Practice'} · ${esc(names[0])} vs ${esc(names[1])}. <span class="muted">Result at the end, or drag to the end.</span>`;
     renderEvents(out.events, names, graphs);
-    s.loadReplay(buildReplay(M1_MAP, out, stats, names));
+    s.loadReplay(buildReplay(map, out, [robots[0].loadout.stats, robots[1].loadout.stats], [robots[0].loadout.gun, robots[1].loadout.gun], names));
   };
 
   playBtn.addEventListener('click', () => s.togglePlay());
@@ -287,7 +373,11 @@ function startViewer(s: MatchScene): void {
     s.setPlaying(false);
     s.seek(Number(scrub.value));
   });
-  if (pendingRun) runMatchNow();
+  if (pending) {
+    const p = pending;
+    pending = null;
+    runFight(p);
+  }
 }
 
 function bindFightControls(): void {
@@ -323,13 +413,15 @@ function bindFightControls(): void {
     const show = (ev.target as HTMLInputElement).checked;
     for (const it of eventItems) if (it.action) it.li.hidden = !show;
   });
+  $<HTMLFormElement>('#setup').addEventListener('change', (ev) => {
+    const sel = ev.target as HTMLElement;
+    if (sel instanceof HTMLSelectElement && sel.name.startsWith('loadout')) {
+      sel.closest('fieldset')!.querySelector('.loadout-sum')!.textContent = robotSummary(resolveLoadout(sel.value));
+    }
+  });
   $<HTMLFormElement>('#setup').addEventListener('submit', (ev) => {
     ev.preventDefault();
-    runMatchNow();
-  });
-  $<HTMLButtonElement>('#reset').addEventListener('click', () => {
-    buildStatsForm();
-    runMatchNow();
+    runFight();
   });
   document.addEventListener('keydown', (ev) => {
     if ($('#view-fight').hidden || !scene) return;
@@ -364,13 +456,16 @@ function ensureGame(): void {
   game.events.once('scene-ready', (s: MatchScene) => startViewer(s));
 }
 
-function showView(view: 'build' | 'fight'): void {
+type View = 'build' | 'garage' | 'fight';
+
+function showView(view: View): void {
   document.querySelectorAll<HTMLButtonElement>('.view-tab').forEach((t) => {
     const on = t.dataset.view === view;
     t.classList.toggle('active', on);
     t.setAttribute('aria-selected', String(on));
   });
   $('#view-build').hidden = view !== 'build';
+  $('#view-garage').hidden = view !== 'garage';
   $('#view-fight').hidden = view !== 'fight';
   if (view === 'fight') {
     ensureGame();
@@ -378,58 +473,76 @@ function showView(view: 'build' | 'fight'): void {
   } else {
     scene?.setPlaying(false);
   }
+  window.scrollTo({ top: 0 });
 }
 
 // ---------- Build screen ----------
 
+let editor: GraphEditor;
+let garage: Garage;
+let refreshBuild: () => void = () => {};
+
+/** Why the current build cannot fight on the player's robot, or null. */
+function draftProblem(): string | null {
+  const { budget, rules } = myRules();
+  const err = validateGraph(draft.graph, budget, rules).find((i) => i.level === 'error');
+  return err ? `Your build “${draft.name}” can't fight yet: ${err.message} Fix it on the Build screen.` : null;
+}
+
+function setProfile(p: Profile): void {
+  profile = p;
+  saveProfile(p);
+  garage?.set(p);
+  refreshBuild();
+  refreshSelects();
+}
+
 function bindBuild(): void {
   const nameIn = $<HTMLInputElement>('#b-name');
-  const procIn = $<HTMLInputElement>('#b-proc');
   const savedMsg = $<HTMLParagraphElement>('#b-saved');
   const fightBtn = $<HTMLButtonElement>('#b-fight');
 
   const persist = () => {
     draft.updated = Date.now();
     saveDraft(draft);
-    const usable = !hasErrors(validateGraph(draft.graph, draft.processor));
+    const { budget, rules } = myRules();
+    const usable = !hasErrors(validateGraph(draft.graph, budget, rules));
     fightBtn.disabled = !usable;
     fightBtn.title = usable ? '' : 'Fix the errors in the graph first';
     const inList = saved.find((s) => s.id === draft.id);
     savedMsg.textContent = !inList
       ? 'Not saved to My builds yet.'
-      : JSON.stringify(inList.graph) === JSON.stringify(draft.graph) && inList.name === draft.name && inList.processor === draft.processor
+      : JSON.stringify(inList.graph) === JSON.stringify(draft.graph) && inList.name === draft.name
         ? 'Saved.'
         : 'Unsaved changes.';
+    garage?.render();
   };
 
-  const editor = new GraphEditor($('#editor'), draft.graph, {
+  editor = new GraphEditor($('#editor'), draft.graph, {
     onChange(g) {
       draft.graph = g;
       persist();
     },
   });
-  editor.setBudget(draft.processor);
+
+  refreshBuild = () => {
+    const { budget, rules } = myRules();
+    editor.setRules(budget, rules);
+    $('#b-robot').innerHTML = `<b>Level ${profile.level}</b> · ${esc(loadoutSummary(profile))} · Processor ${budget} nodes`;
+    persist();
+  };
 
   const load = (b: SavedBuild) => {
     draft = structuredClone(b);
     nameIn.value = draft.name;
-    procIn.value = String(draft.processor);
-    editor.setBudget(draft.processor);
     editor.setGraph(draft.graph);
-    refreshBrainSelects();
+    refreshSelects();
     persist();
   };
   nameIn.value = draft.name;
-  procIn.value = String(draft.processor);
   nameIn.addEventListener('input', () => {
     draft.name = nameIn.value.trim() || 'Unnamed build';
-    refreshBrainSelects();
-    persist();
-  });
-  procIn.addEventListener('change', () => {
-    draft.processor = clampProcessor(Number(procIn.value));
-    procIn.value = String(draft.processor);
-    editor.setBudget(draft.processor);
+    refreshSelects();
     persist();
   });
 
@@ -439,7 +552,7 @@ function bindBuild(): void {
     if (i >= 0) saved[i] = copy;
     else saved.unshift(copy);
     saveBuilds(saved);
-    refreshBrainSelects();
+    refreshSelects();
     persist();
   });
 
@@ -449,12 +562,16 @@ function bindBuild(): void {
   });
 
   $('#b-new').addEventListener('click', () => {
+    const { budget, rules } = myRules();
     dlg.innerHTML = `
       <div class="sheet-head"><h2>New build</h2><button type="button" class="btn small" data-close>Close</button></div>
       <p class="muted">Start from a template. Your current build stays in My builds if you saved it.</p>
-      <div class="pal">${TEMPLATES.map(
-        (t) => `<button type="button" class="pal-item" data-template="${t.key}"><b>${esc(t.name)}</b><span>${esc(t.description)}</span></button>`,
-      ).join('')}</div>`;
+      <div class="pal">${TEMPLATES.map((t) => {
+        const err = validateGraph(t.make(), budget, rules).find((i) => i.level === 'error');
+        return `<button type="button" class="pal-item" data-template="${t.key}"><b>${esc(t.name)}</b><span>${esc(t.description)}</span>${
+          err ? `<span class="bad">Not usable on your robot yet: ${esc(err.message)}</span>` : ''
+        }</button>`;
+      }).join('')}</div>`;
     dlg.onclick = (ev) => {
       const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-template]');
       if (!b) return;
@@ -471,12 +588,14 @@ function bindBuild(): void {
         ${
           saved.length
             ? `<ul class="build-list">${saved
-                .map(
-                  (s) => `<li>
-                    <button type="button" class="pal-item" data-open="${s.id}"><b>${esc(s.name)}</b><span>${s.processor}-node Processor · saved ${new Date(s.updated).toLocaleString()}</span></button>
+                .map((s) => {
+                  let nodes = 0;
+                  walk(s.graph.root, () => nodes++);
+                  return `<li>
+                    <button type="button" class="pal-item" data-open="${s.id}"><b>${esc(s.name)}</b><span>${nodes} nodes · saved ${new Date(s.updated).toLocaleString()}</span></button>
                     <button type="button" class="btn danger small" data-delete="${s.id}" aria-label="Delete ${esc(s.name)}">Delete</button>
-                  </li>`,
-                )
+                  </li>`;
+                })
                 .join('')}</ul>`
             : '<p class="muted">No saved builds yet. Press Save on the Build screen to keep one here.</p>'
         }`;
@@ -495,7 +614,7 @@ function bindBuild(): void {
         if (b && confirm(`Delete “${b.name}”?`)) {
           saved = saved.filter((s) => s !== b);
           saveBuilds(saved);
-          refreshBrainSelects();
+          refreshSelects();
           persist();
           render();
         }
@@ -505,27 +624,42 @@ function bindBuild(): void {
   });
 
   fightBtn.addEventListener('click', () => {
-    const a = document.querySelector<HTMLSelectElement>('select[name="brain0"]')!;
-    const b = document.querySelector<HTMLSelectElement>('select[name="brain1"]')!;
-    a.value = 'draft';
-    b.value = $<HTMLSelectElement>('#b-opp').value;
+    const opp = $<HTMLSelectElement>('#b-opp').value;
+    setRobot(0, 'draft', 'me');
+    // A bot brain gets the base loadout; a mirror or saved build gets your robot's loadout.
+    setRobot(1, opp, opp.startsWith('tpl:') || opp === 'idle' ? 'base' : 'me');
     showView('fight');
-    runMatchNow();
+    runFight();
   });
 
-  persist();
+  document.querySelectorAll('[data-goto-garage]').forEach((b) => b.addEventListener('click', () => showView('garage')));
+  refreshBuild();
 }
 
 // ---------- Start ----------
 
-buildStatsForm();
-$<HTMLSelectElement>('#b-opp').innerHTML = brainOptions('bot:hunter');
-refreshBrainSelects();
+buildRobotsForm();
+$<HTMLSelectElement>('#b-opp').innerHTML = brainOptions('tpl:hunter', true);
 bindFightControls();
 bindBuild();
+garage = new Garage($('#view-garage'), profile, {
+  onChange: (p) => setProfile(p),
+  canFight: draftProblem,
+  onChallenge(c) {
+    if (draftProblem()) return;
+    setRobot(0, 'draft', 'me');
+    setRobot(1, `tpl:${c.brain}`, `ch:${c.key}`);
+    const seed = nextSeed();
+    $<HTMLInputElement>('input[name="seed"]').value = String(seed);
+    $<HTMLInputElement>('input[name="swap"]').checked = (seed & 1) === 1;
+    showView('fight');
+    runFight({ challenge: c });
+  },
+});
+refreshSelects();
 for (const t of document.querySelectorAll<HTMLButtonElement>('.view-tab')) {
   t.addEventListener('click', () => {
-    showView(t.dataset.view as 'build' | 'fight');
-    if (t.dataset.view === 'fight' && !eventItems.length) runMatchNow();
+    showView(t.dataset.view as View);
+    if (t.dataset.view === 'fight' && !eventItems.length) runFight();
   });
 }

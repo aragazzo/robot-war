@@ -10,7 +10,7 @@
 //   - Action: a leaf, ends the path.
 // Being a tree, a graph has no loops, so evaluation always ends. Every node, the root included,
 // counts toward the Processor node budget.
-import { TICKS_PER_SECOND, TILE, type Action, type Brain, type Sensors } from './types';
+import { TICKS_PER_SECOND, TILE, type Action, type Brain, type Module, type Sensors } from './types';
 
 export type SensorKind =
   | 'enemyVisible'
@@ -20,7 +20,9 @@ export type SensorKind =
   | 'gunReady'
   | 'tookDamage'
   | 'lostSightWithin'
-  | 'timeOver';
+  | 'timeOver'
+  | 'shieldReady'
+  | 'repairReady';
 
 export type GraphNode =
   | { id: string; type: 'priority'; children: GraphNode[] }
@@ -49,6 +51,7 @@ export interface SensorDef {
   label: string; // reads after "If": "If enemy visible"
   help: string;
   param?: ParamDef;
+  module?: Module; // only usable with this module equipped
   test(s: Sensors, param: number): boolean;
 }
 
@@ -56,6 +59,7 @@ export interface ActionDef {
   kind: Action;
   label: string;
   help: string;
+  module?: Module;
 }
 
 export const BASE_NODE_BUDGET = 8;
@@ -116,6 +120,20 @@ export const SENSORS: readonly SensorDef[] = [
     param: { unit: 's', min: 0, max: 180, step: 5, default: 60 },
     test: (s, p) => s.tick >= p * TICKS_PER_SECOND,
   },
+  {
+    kind: 'shieldReady',
+    label: 'shield ready',
+    help: 'The Shield module can be raised now (not up, not cooling down).',
+    module: 'shield',
+    test: (s) => s.shieldReady,
+  },
+  {
+    kind: 'repairReady',
+    label: 'repair kit ready',
+    help: 'The repair kit has not been used yet.',
+    module: 'repair',
+    test: (s) => s.repairReady,
+  },
 ];
 
 export const ACTIONS: readonly ActionDef[] = [
@@ -127,7 +145,11 @@ export const ACTIONS: readonly ActionDef[] = [
   { kind: 'turnToHit', label: 'Turn to hit', help: 'Stop and turn toward where the last hit came from.' },
   { kind: 'sweep', label: 'Sweep', help: 'Stop and turn clockwise to scan.' },
   { kind: 'hold', label: 'Hold', help: 'Do nothing this tick.' },
+  { kind: 'shield', label: 'Raise shield', help: 'Block shots from the front for 2 s, but the gun cannot fire while it is up. Ready again 15 s after it drops.', module: 'shield' },
+  { kind: 'repair', label: 'Use repair kit', help: 'Restore 25% of max hull over 5 s. Once per match.', module: 'repair' },
 ];
+
+export const MODULE_LABELS: Record<Module, string> = { shield: 'Shield', repair: 'Repair kit' };
 
 export const LOGIC = [
   { type: 'priority', label: 'Priority', help: 'Tries its steps top to bottom and does the first one that applies.' },
@@ -218,7 +240,14 @@ function listAlwaysDecides(list: GraphNode[]): boolean {
  * Check a graph before it can be saved or run (spec 4, graph rules). Errors make the graph
  * unusable; warnings point at likely mistakes.
  */
-export function validateGraph(g: BrainGraph, budget: number = BASE_NODE_BUDGET): Issue[] {
+export interface ValidateOptions {
+  /** Equipped modules. When given, nodes that need a missing module are errors. */
+  modules?: readonly Module[];
+  /** Nodes the robot has not unlocked yet, with the reason (for example "Unlocks at level 5"). */
+  locked?: ReadonlyMap<string, string>;
+}
+
+export function validateGraph(g: BrainGraph, budget: number = BASE_NODE_BUDGET, opts: ValidateOptions = {}): Issue[] {
   const issues: Issue[] = [];
   if (!g || typeof g !== 'object' || !g.root || typeof g.root !== 'object') {
     return [{ nodeId: '', level: 'error', message: 'The graph is empty or damaged.' }];
@@ -228,6 +257,13 @@ export function validateGraph(g: BrainGraph, budget: number = BASE_NODE_BUDGET):
 
   const seen = new Set<string>();
   let count = 0;
+  const gate = (nodeId: string, kind: string, module?: Module) => {
+    const lock = opts.locked?.get(kind);
+    if (lock) issues.push({ nodeId, level: 'error', message: `${lock}.` });
+    if (module && opts.modules && !opts.modules.includes(module)) {
+      issues.push({ nodeId, level: 'error', message: `Needs the ${MODULE_LABELS[module]} module equipped.` });
+    }
+  };
   const check = (n: GraphNode, depth: number): void => {
     count++;
     if (typeof n.id !== 'string' || n.id === '' || seen.has(n.id)) {
@@ -239,9 +275,12 @@ export function validateGraph(g: BrainGraph, budget: number = BASE_NODE_BUDGET):
       return;
     }
     switch (n.type) {
-      case 'action':
-        if (!actionDef(n.action)) issues.push({ nodeId: n.id, level: 'error', message: `Unknown action "${n.action}".` });
+      case 'action': {
+        const ad = actionDef(n.action);
+        if (!ad) issues.push({ nodeId: n.id, level: 'error', message: `Unknown action "${n.action}".` });
+        else gate(n.id, ad.kind, ad.module);
         return;
+      }
       case 'priority':
       case 'sensor':
       case 'not':
@@ -254,7 +293,8 @@ export function validateGraph(g: BrainGraph, budget: number = BASE_NODE_BUDGET):
     if (n.type !== 'priority') {
       const d = sensorDef(n.sensor);
       if (!d) issues.push({ nodeId: n.id, level: 'error', message: `Unknown condition "${n.sensor}".` });
-      else if (d.param) {
+      else gate(n.id, d.kind, d.module);
+      if (d?.param) {
         const p = paramOf(n);
         if (!Number.isInteger(p) || p < d.param.min || p > d.param.max) {
           issues.push({ nodeId: n.id, level: 'error', message: `Value must be a whole number from ${d.param.min} to ${d.param.max}.` });
@@ -384,6 +424,33 @@ export const TEMPLATES: { key: string; name: string; description: string; make: 
       root([
         when('enemyVisible', [when('myHpBelow', [act('retreat')], 30), act('fire')]),
         when('tookDamage', [act('turnToHit')]),
+        act('explore'),
+      ]),
+    ),
+  },
+  {
+    key: 'guardian',
+    name: 'Guardian',
+    description: 'Hunter that raises its shield when it sees the enemy or takes a hit. Needs Shield and 12 nodes.',
+    make: template(() =>
+      root([
+        when('enemyVisible', [when('shieldReady', [act('shield')]), act('fire')]),
+        when('tookDamage', [when('shieldReady', [act('shield')]), act('turnToHit')]),
+        when('lostSightWithin', [act('chase')], 10),
+        act('explore'),
+      ]),
+    ),
+  },
+  {
+    key: 'medic',
+    name: 'Medic',
+    description: 'Hunter that uses its repair kit below half hull. Needs Repair kit and 10 nodes.',
+    make: template(() =>
+      root([
+        when('repairReady', [when('myHpBelow', [act('repair')], 50)]),
+        when('enemyVisible', [act('fire')]),
+        when('tookDamage', [act('turnToHit')]),
+        when('lostSightWithin', [act('chase')], 10),
         act('explore'),
       ]),
     ),

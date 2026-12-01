@@ -6,3 +6,4 @@ export { updatePerception, INITIAL_PERCEPTION, type Perception } from './percept
 export { losClear, bfsPath, tileOf, centerOf, UNKNOWN, KNOWN_FLOOR, KNOWN_WALL } from './grid';
 export { bearing, inCone, angleDiff, turnToward } from './trig';
 export * from './graph';
+export * from './progression';

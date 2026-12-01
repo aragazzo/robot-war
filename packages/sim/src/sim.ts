@@ -4,6 +4,12 @@ import {
   BLASTER,
   DEFAULT_TICK_LIMIT,
   HIT_MEMORY_TICKS,
+  REPAIR_PERCENT,
+  REPAIR_TICKS,
+  SHIELD_COOLDOWN,
+  SHIELD_HALF_ARC,
+  SHIELD_TICKS,
+  TILE,
   ROBOT_RADIUS,
   SIM_VERSION,
   type Action,
@@ -36,8 +42,21 @@ import { Hasher } from './hash';
 import { Rng } from './rng';
 
 interface GunState {
-  phase: 'ready' | 'windup' | 'cooldown';
+  phase: 'ready' | 'windup' | 'cooldown' | 'overheated';
   remaining: number;
+  heat: number;
+}
+
+/** Integer square root (floor), so no floating-point math enters the simulation. */
+function isqrt(n: number): number {
+  if (n <= 0) return 0;
+  let x = n;
+  let y = Math.floor((x + 1) / 2);
+  while (y < x) {
+    x = y;
+    y = Math.floor((x + Math.floor(n / x)) / 2);
+  }
+  return x;
 }
 
 interface Robot {
@@ -62,6 +81,11 @@ interface Robot {
   hitUntil: number; // "took damage" sensor is on through this tick
   hitBearing: number;
   damageDealt: number;
+  hasShield: boolean;
+  hasRepair: boolean;
+  shieldUntil: number; // shield is up through this tick
+  shieldReadyAt: number; // first tick the shield can be raised again
+  repairStart: number; // tick the repair kit was used, -1 if unused
   decision: Decision;
   lastDecisionKey: string;
 }
@@ -80,7 +104,7 @@ function makeRobot(input: MatchInput, i: 0 | 1): Robot {
     gun,
     brain: build.brain,
     perception: INITIAL_PERCEPTION,
-    gunState: { phase: 'ready', remaining: 0 },
+    gunState: { phase: 'ready', remaining: 0, heat: 0 },
     known: new Int8Array(input.map.width * input.map.height),
     seen: new Uint8Array(input.map.width * input.map.height),
     revealed: [],
@@ -93,6 +117,11 @@ function makeRobot(input: MatchInput, i: 0 | 1): Robot {
     hitUntil: -1,
     hitBearing: 0,
     damageDealt: 0,
+    hasShield: build.modules?.includes('shield') ?? false,
+    hasRepair: build.modules?.includes('repair') ?? false,
+    shieldUntil: -1,
+    shieldReadyAt: 0,
+    repairStart: -1,
     decision: { action: 'hold', branch: 'init' },
     lastDecisionKey: '',
   };
@@ -199,6 +228,8 @@ function planMove(map: GameMap, r: Robot, action: Action): { x: number; y: numbe
 
   switch (action) {
     case 'hold':
+    case 'shield':
+    case 'repair':
       return stay;
     case 'sweep':
       return { ...stay, heading: norm(r.heading + r.stats.turnSpeed) };
@@ -292,8 +323,7 @@ export function runMatch(input: MatchInput): MatchOutput {
   const map = input.map;
   const tickLimit = input.tickLimit ?? DEFAULT_TICK_LIMIT;
   const robots: [Robot, Robot] = [makeRobot(input, 0), makeRobot(input, 1)];
-  const rng = new Rng(input.seed); // reserved: M1 has no random effects
-  void rng;
+  const rng = new Rng(input.seed); // used only by guns below 100% accuracy
 
   const frames: Frame[] = [];
   const events: MatchEvent[] = [];
@@ -352,7 +382,7 @@ export function runMatch(input: MatchInput): MatchOutput {
         aware: me.perception.state === 'aware',
         tookDamage: tick <= me.hitUntil,
         hasLastKnown: me.lastKnown !== null,
-        gunReady: me.gunState.phase !== 'cooldown', // ready or winding up: the shot is still coming
+        gunReady: me.gunState.phase === 'ready' || me.gunState.phase === 'windup', // the shot is still coming
         hp: me.hp,
         maxHp: me.stats.hull,
         heading: me.heading,
@@ -360,6 +390,9 @@ export function runMatch(input: MatchInput): MatchOutput {
         enemyHp: aware ? enemy.hp : -1,
         enemyMaxHp: aware ? enemy.stats.hull : -1,
         ticksSinceLost: !aware && me.perception.lostTick !== null ? tick - me.perception.lostTick : -1,
+        shieldReady: me.hasShield && tick >= me.shieldReadyAt,
+        shieldUp: tick <= me.shieldUntil,
+        repairReady: me.hasRepair && me.repairStart < 0,
       });
       const key = `${me.decision.action}/${me.decision.branch}`;
       if (key !== me.lastDecisionKey) {
@@ -383,15 +416,35 @@ export function runMatch(input: MatchInput): MatchOutput {
       }
     }
 
-    // Phase 4: Shoot. Resolve all shots against post-move positions, then apply damage at once.
+    // Phase 4a: Equipment. Both robots' modules activate before any shot resolves.
+    for (let i = 0; i < 2; i++) {
+      const me = robots[i];
+      const a = me.decision.action;
+      if (a === 'shield' && me.hasShield && tick >= me.shieldReadyAt) {
+        me.shieldUntil = tick + SHIELD_TICKS - 1;
+        me.shieldReadyAt = tick + SHIELD_TICKS + SHIELD_COOLDOWN;
+        emit(tick, i, 'shield');
+      } else if (a === 'repair' && me.hasRepair && me.repairStart < 0) {
+        me.repairStart = tick;
+        emit(tick, i, 'repair');
+      }
+    }
+
+    // Phase 4b: Shoot. Resolve all shots against post-move positions, then apply damage at once.
     const hits: { from: number; to: number; amount: number }[] = [];
     for (let i = 0; i < 2; i++) {
       const me = robots[i];
       const enemy = robots[1 - i];
       const g = me.gunState;
+      const gun = me.gun;
       const dx = enemy.x - me.x;
       const dy = enemy.y - me.y;
-      const aimed = () => Math.abs(angleDiff(me.heading, bearing(dx, dy))) <= me.gun.aimTolerance;
+      const aimed = () => Math.abs(angleDiff(me.heading, bearing(dx, dy))) <= gun.aimTolerance;
+
+      if (gun.maxHeat > 0 && g.heat > 0) {
+        g.heat = Math.max(0, g.heat - gun.cooling);
+        if (g.phase === 'overheated' && g.heat === 0) g.phase = 'ready';
+      }
 
       if (g.phase === 'windup') {
         if (me.decision.action !== 'fire') {
@@ -399,19 +452,42 @@ export function runMatch(input: MatchInput): MatchOutput {
           g.remaining = 0;
           emit(tick, i, 'cancel');
         } else if (--g.remaining <= 0) {
-          const hit =
-            dx * dx + dy * dy <= me.gun.range * me.gun.range && aimed() && losClear(map, me.x, me.y, enemy.x, enemy.y);
-          emit(tick, i, 'shot', { hit, target: { x: enemy.x, y: enemy.y } });
-          if (hit) hits.push({ from: i, to: 1 - i, amount: me.gun.damage });
+          const distSq = dx * dx + dy * dy;
+          const valid = distSq <= gun.range * gun.range && aimed() && losClear(map, me.x, me.y, enemy.x, enemy.y);
+          // A raised shield blocks the whole shot when it arrives from the front.
+          const blocked =
+            valid && tick <= enemy.shieldUntil && Math.abs(angleDiff(enemy.heading, bearing(-dx, -dy))) <= SHIELD_HALF_ARC;
+          let landed = 0;
+          if (valid && !blocked) {
+            const beyond = Math.max(0, isqrt(distSq) - TILE);
+            const chance = gun.accuracy - Math.floor((gun.falloff * beyond) / TILE);
+            for (let p = 0; p < gun.pellets; p++) {
+              if (chance >= 100 || (chance > 0 && rng.below(100) < chance)) landed++;
+            }
+          }
+          const data: Record<string, unknown> = { hit: landed > 0, target: { x: enemy.x, y: enemy.y } };
+          if (gun.pellets > 1) data.pellets = landed;
+          emit(tick, i, 'shot', data);
+          if (blocked) emit(tick, 1 - i, 'blocked');
+          if (landed > 0) hits.push({ from: i, to: 1 - i, amount: landed * Math.max(1, gun.damage - enemy.stats.armor) });
           g.phase = 'cooldown';
-          g.remaining = me.gun.cooldown;
-          if (g.remaining <= 0) g.phase = 'ready';
+          g.remaining = gun.cooldown;
+          if (gun.maxHeat > 0) {
+            g.heat += gun.heatPerShot;
+            if (g.heat >= gun.maxHeat) {
+              g.phase = 'overheated';
+              emit(tick, i, 'overheat');
+            }
+          }
+          if (g.phase === 'cooldown' && g.remaining <= 0) g.phase = 'ready';
         }
       } else if (g.phase === 'cooldown') {
         if (--g.remaining <= 0) g.phase = 'ready';
       }
 
-      if (g.phase === 'ready' && me.decision.action === 'fire' && me.perception.state === 'aware' && aimed()) {
+      // A raised shield covers the gun too: no new shots until it drops.
+      const shielded = tick <= me.shieldUntil;
+      if (g.phase === 'ready' && !shielded && me.decision.action === 'fire' && me.perception.state === 'aware' && aimed()) {
         // A cooldown that ended this tick may fire this tick; a shot resolved this tick is in cooldown.
         g.phase = 'windup';
         g.remaining = me.gun.windup;
@@ -428,9 +504,28 @@ export function runMatch(input: MatchInput): MatchOutput {
       emit(tick, h.to, 'damage', { amount: h.amount, hp: target.hp });
     }
 
+    // Phase 4c: Repair. The kit heals a fixed total, spread evenly over its duration.
+    for (const r of robots) {
+      if (r.repairStart < 0 || r.hp <= 0) continue;
+      const k = tick - r.repairStart;
+      if (k < 1 || k > REPAIR_TICKS) continue;
+      const total = Math.floor((r.stats.hull * REPAIR_PERCENT) / 100);
+      const heal = Math.floor((total * k) / REPAIR_TICKS) - Math.floor((total * (k - 1)) / REPAIR_TICKS);
+      r.hp = Math.min(r.stats.hull, r.hp + heal);
+    }
+
     // Frame and hash for this tick.
     const frameRobot = (r: Robot) => {
-      const f = { x: r.x, y: r.y, heading: r.heading, hp: r.hp, perception: r.perception.state, revealed: r.revealed };
+      const f = {
+        x: r.x,
+        y: r.y,
+        heading: r.heading,
+        hp: r.hp,
+        perception: r.perception.state,
+        revealed: r.revealed,
+        shield: tick <= r.shieldUntil,
+        heat: r.gun.maxHeat > 0 ? Math.floor((r.gunState.heat * 100) / r.gun.maxHeat) : 0,
+      };
       r.revealed = [];
       return f;
     };
@@ -441,6 +536,10 @@ export function runMatch(input: MatchInput): MatchOutput {
       hasher.add(r.y);
       hasher.add(r.heading);
       hasher.add(r.hp);
+      // Gun heat and module state only exist for some loadouts; hashing them only when present
+      // keeps every M1 and M2 match hash unchanged.
+      if (r.gun.maxHeat > 0) hasher.add(r.gunState.heat);
+      if (r.hasShield) hasher.add(r.shieldUntil);
     }
 
     // Phase 5: End check.

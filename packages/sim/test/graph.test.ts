@@ -36,18 +36,31 @@ const sensors = (over: Partial<Sensors> = {}): Sensors => ({
   enemyHp: -1,
   enemyMaxHp: -1,
   ticksSinceLost: -1,
+  shieldReady: false,
+  shieldUp: false,
+  repairReady: false,
   ...over,
 });
 const run = (map: GameMap, builds: [Build, Build], tickLimit?: number) =>
   runMatch({ simVersion: SIM_VERSION, seed: 1, map, builds, tickLimit });
 
 describe('templates', () => {
-  it('all fit the base 8-node budget with no errors', () => {
+  it('the starter templates fit the base 8-node budget, the rest are valid with a bigger Processor', () => {
     for (const t of TEMPLATES) {
       const graph = t.make();
-      expect(validateGraph(graph, 8).filter((i) => i.level === 'error'), t.name).toEqual([]);
-      expect(countNodes(graph)).toBeLessThanOrEqual(8);
+      const starter = ['hunter', 'camper', 'survivor', 'empty'].includes(t.key);
+      expect(validateGraph(graph, starter ? 8 : 14).filter((i) => i.level === 'error'), t.name).toEqual([]);
+      if (starter) expect(countNodes(graph)).toBeLessThanOrEqual(8);
     }
+  });
+
+  it('flags equipment nodes without the module, and locked nodes', () => {
+    const guardian = TEMPLATES.find((t) => t.key === 'guardian')!.make();
+    const errs = (opts: Parameters<typeof validateGraph>[2]) =>
+      validateGraph(guardian, 40, opts).filter((i) => i.level === 'error').map((i) => i.message);
+    expect(errs({ modules: ['shield'] })).toEqual([]);
+    expect(errs({ modules: [] })).toContain('Needs the Shield module equipped.');
+    expect(errs({ locked: new Map([['lostSightWithin', 'Unlocks at level 3']]) })).toContain('Unlocks at level 3.');
   });
 
   it('the Camper graph plays exactly like the built-in Camper brain', () => {

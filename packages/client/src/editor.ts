@@ -5,6 +5,7 @@
 import {
   ACTIONS,
   LOGIC,
+  MODULE_LABELS,
   SENSORS,
   actionDef,
   childLists,
@@ -16,7 +17,9 @@ import {
   type BrainGraph,
   type GraphNode,
   type Issue,
+  type Module,
   type SensorKind,
+  type ValidateOptions,
 } from '@rbm/sim';
 import {
   duplicate,
@@ -65,6 +68,7 @@ export interface EditorOptions {
 export class GraphEditor {
   private graph: BrainGraph;
   private budget = 8;
+  private rules: ValidateOptions = {};
   private collapsed = new Set<string>();
   private history: BrainGraph[] = [];
   private issues: Issue[] = [];
@@ -150,6 +154,21 @@ export class GraphEditor {
     this.render();
   }
 
+  /** What the robot can use: equipped modules and nodes it has not unlocked yet. */
+  setRules(budget: number, rules: ValidateOptions): void {
+    this.budget = budget;
+    this.rules = rules;
+    this.render();
+  }
+
+  /** Why a node kind cannot be used right now, or null. */
+  private unavailable(kind: string, module?: Module): string | null {
+    const lock = this.rules.locked?.get(kind);
+    if (lock) return lock;
+    if (module && this.rules.modules && !this.rules.modules.includes(module)) return `Needs ${MODULE_LABELS[module]}`;
+    return null;
+  }
+
   private commit(g: BrainGraph): void {
     if (g === this.graph) return;
     this.history.push(this.graph);
@@ -175,7 +194,7 @@ export class GraphEditor {
   // ---------- Rendering ----------
 
   render(): void {
-    this.issues = validateGraph(this.graph, this.budget);
+    this.issues = validateGraph(this.graph, this.budget, this.rules);
     const used = this.used();
     const over = used > this.budget;
     this.meter.innerHTML =
@@ -338,15 +357,16 @@ export class GraphEditor {
         conditionFor && conditionFor !== 'sensor'
           ? ''
           : `<h3>Act <span class="muted">ends the path</span></h3>
-      <div class="pal">${ACTIONS.map(
-        (a) => `<button type="button" class="pal-item t-action" data-new="action:${a.kind}" ${full ? 'disabled' : ''}><b>${a.label}</b><span>${esc(a.help)}</span></button>`,
-      ).join('')}</div>`
+      <div class="pal">${ACTIONS.map((a) => {
+        const why = this.unavailable(a.kind, a.module);
+        return `<button type="button" class="pal-item t-action" data-new="action:${a.kind}" ${full || why ? 'disabled' : ''}><b>${a.label}</b><span>${esc(why ? `${why}. ${a.help}` : a.help)}</span></button>`;
+      }).join('')}</div>`
       }
       <h3>${conditionFor && conditionFor !== 'sensor' ? 'Condition' : 'Check a condition'} <span class="muted">then add steps inside</span></h3>
-      <div class="pal">${SENSORS.map(
-        (s) =>
-          `<button type="button" class="pal-item t-sensor" data-new="${cond}:${s.kind}" ${full ? 'disabled' : ''}><b>${prefix} ${s.label}${s.param ? ' …' : ''}</b><span>${esc(s.help)}</span></button>`,
-      ).join('')}</div>
+      <div class="pal">${SENSORS.map((s) => {
+        const why = this.unavailable(s.kind, s.module);
+        return `<button type="button" class="pal-item t-sensor" data-new="${cond}:${s.kind}" ${full || why ? 'disabled' : ''}><b>${prefix} ${s.label}${s.param ? ' …' : ''}</b><span>${esc(why ? `${why}. ${s.help}` : s.help)}</span></button>`;
+      }).join('')}</div>
       ${
         conditionFor && conditionFor !== 'sensor'
           ? ''
@@ -419,9 +439,10 @@ export class GraphEditor {
         ${(['sensor', 'not', 'branch'] as const)
           .map((t) => `<button type="button" class="btn ${n.type === t ? 'active' : ''}" data-ctype="${t}">${CHIP[t]}</button>`)
           .join('')}</div>`;
-      body += `<h3>Condition</h3><div class="pal compact">${SENSORS.map(
-        (s) => `<button type="button" class="pal-item t-sensor ${s.kind === n.sensor ? 'active' : ''}" data-sensor="${s.kind}"><b>${s.label}</b></button>`,
-      ).join('')}</div>`;
+      body += `<h3>Condition</h3><div class="pal compact">${SENSORS.map((s) => {
+        const why = s.kind === n.sensor ? null : this.unavailable(s.kind, s.module);
+        return `<button type="button" class="pal-item t-sensor ${s.kind === n.sensor ? 'active' : ''}" data-sensor="${s.kind}" ${why ? `disabled title="${esc(why)}"` : ''}><b>${s.label}</b>${why ? `<span>${esc(why)}</span>` : ''}</button>`;
+      }).join('')}</div>`;
       if (def?.param) {
         const p = paramOf(n);
         body += `<h3>Value</h3><div class="stepper">
@@ -431,9 +452,10 @@ export class GraphEditor {
         </div>`;
       }
     } else if (n.type === 'action') {
-      body += `<h3>Action</h3><div class="pal compact">${ACTIONS.map(
-        (a) => `<button type="button" class="pal-item t-action ${a.kind === n.action ? 'active' : ''}" data-action="${a.kind}"><b>${a.label}</b></button>`,
-      ).join('')}</div>`;
+      body += `<h3>Action</h3><div class="pal compact">${ACTIONS.map((a) => {
+        const why = a.kind === n.action ? null : this.unavailable(a.kind, a.module);
+        return `<button type="button" class="pal-item t-action ${a.kind === n.action ? 'active' : ''}" data-action="${a.kind}" ${why ? `disabled title="${esc(why)}"` : ''}><b>${a.label}</b>${why ? `<span>${esc(why)}</span>` : ''}</button>`;
+      }).join('')}</div>`;
     }
 
     const canAddInside = n.type !== 'action';

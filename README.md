@@ -1,7 +1,7 @@
 # Robot Battle Maze
 
 A 1v1 game where players design a robot's behavior and loadout, then watch it fight in a maze.
-This repo holds milestones 1 and 2: the deterministic match simulation, a 2D match viewer, and the behavior graph editor with local practice fights.
+This repo holds milestones 1 to 3: the deterministic match simulation, a 2D match viewer, the behavior graph editor, and upgrades: stats, three guns, two equipment modules, levels 1 to 10 and credits.
 
 ## Layout
 
@@ -12,16 +12,19 @@ This repo holds milestones 1 and 2: the deterministic match simulation, a 2D mat
   - `src/trig.ts`, `src/sintable.ts` - integer angle math on a fixed sine table
   - `src/brains.ts` - the M1 test brains (Hunter, Camper, Duelist), also offered as bots
   - `src/graph.ts` - behavior graphs (M2): node catalog, validation, node budget, compile to a brain, starter templates
+  - `src/progression.ts` - upgrades and levels (M3): stat and gun tiers, costs, power budget, XP, rewards, unlocks, challenge bots
   - `src/maps.ts` - the 21 x 21 M1 map
   - `test/` - acceptance tests from spec section 12.11, plus unit tests
 - `packages/client` - the web client (Phaser + Vite). Build screen (graph editor) and Fight screen (match viewer).
   - `src/editor.ts` - the touch-first graph editor
+  - `src/garage.ts` - the Garage: upgrades, guns, equipment, challenges
   - `src/model.ts` - edit operations on a graph (insert, move, delete, duplicate)
-  - `src/store.ts` - builds saved in this browser
+  - `src/store.ts` - builds and the robot profile saved in this browser
   - `src/scene.ts` - the Phaser scene: maze, robots, HP bars, shot flashes, vision cones tinted by perception state, fog view
   - `src/main.ts` - page wiring: screens, playback controls, event list, stats form
 - `scripts/demo.ts` - runs Hunter vs Camper and prints the event log
 - `scripts/hashes.ts` - prints match hashes for a fixed set of bot matchups; run before and after a sim change to prove results did not move
+- `scripts/balance.ts` - `npm run balance`: each challenge bot against several typical player builds of its level
 - `scripts/gen-map.mjs` - generates a symmetric maze (`node scripts/gen-map.mjs <seed>`)
 
 ## Commands
@@ -55,20 +58,52 @@ Charge and Retreat are new in M2. "Gun ready" is true while the gun is ready or 
 
 Builds are saved in the browser's local storage until accounts arrive in M4.
 
+## Upgrades and progression (M3)
+
+The app has three screens: **Build** (the brain), **Garage** (the robot) and **Fight** (the replay).
+
+| | Rule |
+| --- | --- |
+| Stats | Reaction time, sensor range, field of view, move speed, turn speed, hull, armor, Processor. 6 to 10 tiers each, every tier gaining less than the last |
+| Cost | Tier *n* costs 25·n·(n+1) credits and uses *n* power (so a track at tier *n* uses 1 + 2 + … + n power) |
+| Power | 9 per level. Caps the upgrades in use at once, so no robot can max everything |
+| Refunds | Any tier, keeping a 10% fee |
+| Guns | Blaster (start), Scatter and Pulse (level 3, 300 credits). Each has 3 or 4 upgrade tracks; they use power only while the gun is equipped |
+| Equipment | Shield and Repair kit (250 credits). One slot from level 3, two from level 8 |
+| Unlocks | Level 5: HP-threshold condition nodes, Processor up to 14 nodes |
+| Levels | 1 to 10; level *n* needs 100·n XP |
+| Rewards | Challenges only (practice pays nothing). Win: 100 + 10·L XP and 150 + 20·L credits for a level L bot. Draw 60 XP / 80 cr, loss 40 / 50. Half against bots more than 2 levels below |
+
+**Guns.** Blaster: 12 damage, 2 shots/s, never misses in range. Scatter: 5 pellets of 6, 0.8 volleys/s, 3.5 tiles,
+each pellet hits for sure within 1 tile and loses 20% per tile after. Pulse: 5 damage, about 6.7 shots/s, 90% accuracy,
+overheats after about 4 s of fire and then locks until fully cooled. Armor takes a flat amount off every hit and every
+pellet, down to 1, so it hurts Scatter and Pulse most. Accuracy rolls use the match's seeded random generator.
+
+**Equipment.** Shield: blocks shots arriving within 45° of the robot's heading for 2 s, and the robot's own gun cannot
+fire while it is up; ready again 15 s after it drops. Repair kit: once per match, 25% of max hull over 5 s. Each adds an
+action node and a condition node; the editor greys them out until the module is equipped.
+
+**Challenges.** Ten bots, one per level, with brains from the templates and upgrades worth roughly what a player can
+afford at that level. A challenge fight uses a new seed each time and a random spawn side. `npm run balance` shows
+which typical builds beat which bot: from level 3 on, no single build beats them all.
+
+Every M1 and M2 result is unchanged: a Blaster fight with no modules runs exactly as before (`scripts/hashes.ts`).
+
 ## Editor controls
 
 - Tap "+ Add step" to add a node. A new condition opens the palette again to add a step inside it.
 - Tap a node to edit it: switch If / If not / If-else, change the condition or action, change its value, move, duplicate or delete.
 - Drag the grip on the left of a node to move it, with everything inside it.
 - Fold sections with the arrow, or "Fold all". Undo reverts the last change.
-- Pick an opponent (a bot, a saved build, or a mirror match) and press Fight.
+- Pick an opponent (a bot brain, a saved build, or a mirror match) and press Practice. Challenges are in the Garage.
 
 ## Viewer controls
 
 - Space plays and pauses. Left and right arrows step one tick (hold Shift for one second).
 - Click an event to jump to it.
 - "What A knows" / "What B knows" shows only the tiles that robot has seen, and hides the enemy unless that robot is Aware.
-- The Robots tab edits each robot's brain and stats in player units (ms, tiles, degrees) and re-runs the match.
+- The Robots tab picks each robot's brain and loadout (your robot, a base robot, or any challenge bot's) and re-runs the match as practice.
+- The result stays hidden until the replay reaches the end. Events appear as they happen.
 - Vision cones are grey while Unaware, yellow while Reacting and red while Aware.
 
 The result line shows the match `stateHash`. The default match (Hunter vs Camper, seed 1) gives the same hash in the
@@ -76,4 +111,6 @@ browser as `npm run demo` does in Node, which is the browser half of the determi
 
 ## Not built yet
 
-Upgrades and levels (M3), accounts, ranked matches and the replay graph trace (M4).
+Accounts, ranked matches against other players' builds and the replay graph trace (M4). Mines, audio sensor,
+radar, stealth treads, the Rail and Launcher guns, and levels above 10. Progress is stored in the browser, so it can be
+edited by hand until it moves to the server in M4.

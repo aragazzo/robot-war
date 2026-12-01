@@ -11,7 +11,8 @@
     "typecheck": "tsc -p packages/sim --noEmit && tsc -p packages/client --noEmit",
     "demo": "tsx scripts/demo.ts",
     "dev": "npm run dev -w @rbm/client",
-    "build": "npm run build -w @rbm/client"
+    "build": "npm run build -w @rbm/client",
+    "balance": "tsx scripts/balance.ts"
   },
   "devDependencies": {
     "tsx": "^4.19.0",

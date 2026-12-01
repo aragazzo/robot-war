@@ -1,7 +1,7 @@
 // The match viewer: one Phaser scene that plays back a MatchOutput (spec 12.10).
 // Everything is drawn with Graphics, so there are no assets to load.
 import Phaser from 'phaser';
-import { TICKS_PER_SECOND, TILE, ROBOT_RADIUS, type GameMap, type MatchOutput, type Stats } from '@rbm/sim';
+import { TICKS_PER_SECOND, TILE, ROBOT_RADIUS, type GameMap, type Gun, type MatchOutput, type Stats } from '@rbm/sim';
 
 export const TILE_PX = 32;
 const PX = TILE_PX / TILE; // screen pixels per sim unit
@@ -16,6 +16,7 @@ export interface Shot {
   tick: number;
   robot: number;
   hit: boolean;
+  landed: number; // pellets that hit
   to: { x: number; y: number };
 }
 
@@ -23,9 +24,11 @@ export interface Replay {
   map: GameMap;
   out: MatchOutput;
   stats: [Stats, Stats];
+  guns: [Gun, Gun];
   names: [string, string];
   shots: Shot[];
   hitTicks: [Set<number>, Set<number>];
+  blockTicks: [Set<number>, Set<number>];
   firstKnown: [Int32Array, Int32Array]; // tick each tile became known to each robot
 }
 
@@ -37,15 +40,24 @@ export interface ViewerHooks {
 }
 
 /** Precompute what the scene needs from a match. */
-export function buildReplay(map: GameMap, out: MatchOutput, stats: [Stats, Stats], names: [string, string]): Replay {
+export function buildReplay(
+  map: GameMap,
+  out: MatchOutput,
+  stats: [Stats, Stats],
+  guns: [Gun, Gun],
+  names: [string, string],
+): Replay {
   const shots: Shot[] = [];
   const hitTicks: [Set<number>, Set<number>] = [new Set(), new Set()];
+  const blockTicks: [Set<number>, Set<number>] = [new Set(), new Set()];
   for (const e of out.events) {
     if (e.type === 'shot') {
-      const d = e.data as { hit: boolean; target: { x: number; y: number } };
-      shots.push({ tick: e.tick, robot: e.robot, hit: d.hit, to: d.target });
+      const d = e.data as { hit: boolean; pellets?: number; target: { x: number; y: number } };
+      shots.push({ tick: e.tick, robot: e.robot, hit: d.hit, landed: d.pellets ?? (d.hit ? 1 : 0), to: d.target });
     } else if (e.type === 'damage') {
       hitTicks[e.robot].add(e.tick);
+    } else if (e.type === 'blocked') {
+      blockTicks[e.robot].add(e.tick);
     }
   }
   const n = map.width * map.height;
@@ -53,7 +65,7 @@ export function buildReplay(map: GameMap, out: MatchOutput, stats: [Stats, Stats
   for (const f of out.frames) {
     for (let r = 0; r < 2; r++) for (const idx of f.robots[r].revealed) firstKnown[r][idx] = Math.min(firstKnown[r][idx], f.tick);
   }
-  return { map, out, stats, names, shots, hitTicks, firstKnown };
+  return { map, out, stats, guns, names, shots, hitTicks, blockTicks, firstKnown };
 }
 
 export class MatchScene extends Phaser.Scene {
@@ -207,8 +219,25 @@ export class MatchScene extends Phaser.Scene {
       if (!visible(s.robot)) continue;
       const from = out.frames[s.tick].robots[s.robot];
       const alpha = 1 - age / 4;
-      g.lineStyle(s.hit ? 3 : 1.5, s.hit ? 0xffffff : ROBOT_COLORS[s.robot], alpha);
-      g.lineBetween(from.x * PX, from.y * PX, s.to.x * PX, s.to.y * PX);
+      const pellets = r.guns[s.robot].pellets;
+      if (pellets <= 1) {
+        g.lineStyle(s.hit ? 3 : 1.5, s.hit ? 0xffffff : ROBOT_COLORS[s.robot], alpha);
+        g.lineBetween(from.x * PX, from.y * PX, s.to.x * PX, s.to.y * PX);
+      } else {
+        // A fan of pellets: the ones that landed in white, the misses spread wide in the robot's color.
+        const fx = from.x * PX;
+        const fy = from.y * PX;
+        const dx = s.to.x * PX - fx;
+        const dy = s.to.y * PX - fy;
+        const len = Math.hypot(dx, dy) || 1;
+        const base = Math.atan2(dy, dx);
+        for (let k = 0; k < pellets; k++) {
+          const hit = k < s.landed;
+          const spread = hit ? (k - (s.landed - 1) / 2) * 0.03 : (k % 2 ? 1 : -1) * (0.12 + 0.05 * k);
+          g.lineStyle(hit ? 2 : 1, hit ? 0xffffff : ROBOT_COLORS[s.robot], alpha);
+          g.lineBetween(fx, fy, fx + Math.cos(base + spread) * len, fy + Math.sin(base + spread) * len);
+        }
+      }
     }
 
     // Robots.
@@ -239,6 +268,15 @@ export class MatchScene extends Phaser.Scene {
         }
       }
 
+      // Shield: an arc across the front, brighter when it blocks a shot.
+      if (!dead && f0.robots[i].shield) {
+        const blocked = [0, 1, 2].some((k) => r.blockTicks[i].has(tick - k));
+        g.lineStyle(blocked ? 5 : 3, 0x7fd4ff, blocked ? 1 : 0.8);
+        g.beginPath();
+        g.arc(p.x, p.y, rad * 1.9, h - Math.PI / 4, h + Math.PI / 4);
+        g.strokePath();
+      }
+
       // HP bar.
       const maxHp = r.stats[i].hull;
       const w = TILE_PX * 0.9;
@@ -249,6 +287,15 @@ export class MatchScene extends Phaser.Scene {
       const frac = Math.max(0, p.hp) / maxHp;
       g.fillStyle(frac > 0.5 ? 0x3ecf8e : frac > 0.25 ? 0xffd24a : 0xff5d5d, 1);
       g.fillRect(bx, by, w * frac, 4);
+
+      // Heat bar for guns that overheat.
+      const heat = f0.robots[i].heat;
+      if (heat > 0) {
+        g.fillStyle(0x000000, 0.7);
+        g.fillRect(bx - 1, by + 5, w + 2, 4);
+        g.fillStyle(heat >= 100 ? 0xff3b3b : 0xff9a3d, 1);
+        g.fillRect(bx, by + 6, (w * Math.min(100, heat)) / 100, 2);
+      }
 
       label.setPosition(p.x, p.y + rad * 2).setVisible(true).setAlpha(dead ? 0.5 : 1);
     }
