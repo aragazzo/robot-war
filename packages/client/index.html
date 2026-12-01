@@ -9,10 +9,37 @@
   <body>
     <header class="top">
       <h1>Robot Battle Maze</h1>
-      <span class="sub">M1 match viewer</span>
+      <nav class="views" role="tablist" aria-label="Screens">
+        <button class="view-tab active" data-view="build" role="tab">Build</button>
+        <button class="view-tab" data-view="fight" role="tab">Fight</button>
+      </nav>
     </header>
 
-    <main class="layout">
+    <!-- Build: edit the robot's behavior graph -->
+    <main id="view-build" class="build">
+      <section class="card build-head">
+        <label class="field wide">Build name <input id="b-name" maxlength="40" autocomplete="off" /></label>
+        <label class="field wide">Processor <span class="unit">(node budget)</span>
+          <input id="b-proc" type="number" min="8" max="40" step="1" />
+        </label>
+        <div class="btn-row">
+          <button type="button" id="b-new" class="btn">New…</button>
+          <button type="button" id="b-open" class="btn">My builds</button>
+          <button type="button" id="b-save" class="btn">Save</button>
+        </div>
+        <p id="b-saved" class="muted small" aria-live="polite"></p>
+      </section>
+
+      <section id="editor" class="card"></section>
+
+      <section class="card fight-bar">
+        <label class="field grow">Opponent <select id="b-opp"></select></label>
+        <button type="button" id="b-fight" class="btn primary">Fight</button>
+      </section>
+    </main>
+
+    <!-- Fight: watch a practice match -->
+    <main id="view-fight" class="layout" hidden>
       <section class="stage">
         <div id="game" class="game"></div>
 
@@ -63,6 +90,8 @@
         </div>
       </section>
     </main>
+
+    <dialog id="builds" class="sheet"></dialog>
 
     <script type="module" src="./src/main.ts"></script>
   </body>

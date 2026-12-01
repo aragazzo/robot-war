@@ -57,6 +57,8 @@ interface Robot {
   pathCache: { key: string; path: TilePos[] | null } | null;
   enemyPos: { x: number; y: number } | null; // where the enemy is, while Aware
   lastKnown: TilePos | null; // unvisited last known enemy tile
+  lastSeenPos: { x: number; y: number } | null; // where the enemy was last seen (kept after arriving)
+  knownMap: { version: number; map: GameMap } | null; // walls as this robot knows them, for retreat
   hitUntil: number; // "took damage" sensor is on through this tick
   hitBearing: number;
   damageDealt: number;
@@ -86,6 +88,8 @@ function makeRobot(input: MatchInput, i: 0 | 1): Robot {
     pathCache: null,
     enemyPos: null,
     lastKnown: null,
+    lastSeenPos: null,
+    knownMap: null,
     hitUntil: -1,
     hitBearing: 0,
     damageDealt: 0,
@@ -150,13 +154,32 @@ function updateKnowledge(map: GameMap, r: Robot): void {
 
 /** Path search, cached until the robot changes tile or learns something new. */
 function findPath(map: GameMap, r: Robot, here: TilePos, goal: TilePos | null): TilePos[] | null {
-  const key = `${here.x},${here.y}|${r.knownVersion}|${goal ? goal.x + ',' + goal.y : 'frontier'}`;
+  return goal
+    ? findPathTo(map, r, here, `${goal.x},${goal.y}`, (x, y) => x === goal.x && y === goal.y)
+    : findPathTo(map, r, here, 'frontier', (x, y) => isFrontier(map, r.known, x, y));
+}
+
+function findPathTo(
+  map: GameMap,
+  r: Robot,
+  here: TilePos,
+  goalKey: string,
+  isGoal: (x: number, y: number) => boolean,
+): TilePos[] | null {
+  const key = `${here.x},${here.y}|${r.knownVersion}|${goalKey}`;
   if (r.pathCache && r.pathCache.key === key) return r.pathCache.path;
-  const path = goal
-    ? bfsPath(r.known, map.width, map.height, here, (x, y) => x === goal.x && y === goal.y)
-    : bfsPath(r.known, map.width, map.height, here, (x, y) => isFrontier(map, r.known, x, y));
+  const path = bfsPath(r.known, map.width, map.height, here, isGoal);
   r.pathCache = { key, path };
   return path;
+}
+
+/** The map as this robot knows it: known walls are walls, everything else counts as open. */
+function knownMapOf(map: GameMap, r: Robot): GameMap {
+  if (r.knownMap && r.knownMap.version === r.knownVersion) return r.knownMap.map;
+  const tiles = Array.from(r.known, (k) => (k === KNOWN_WALL ? 1 : 0));
+  const m: GameMap = { width: map.width, height: map.height, tiles, spawns: map.spawns };
+  r.knownMap = { version: r.knownVersion, map: m };
+  return m;
 }
 
 function isFrontier(map: GameMap, known: Int8Array, x: number, y: number): boolean {
@@ -185,6 +208,27 @@ function planMove(map: GameMap, r: Robot, action: Action): { x: number; y: numbe
       if (!r.enemyPos) return stay;
       const b = bearing(r.enemyPos.x - r.x, r.enemyPos.y - r.y);
       return { ...stay, heading: turnToward(r.heading, b, r.stats.turnSpeed) };
+    }
+    case 'charge': {
+      // Close in on the enemy: its current tile while Aware, else where it was last seen.
+      const target = r.enemyPos ?? r.lastSeenPos;
+      if (!target) return planMove(map, r, 'explore');
+      const goal = { x: tileOf(target.x), y: tileOf(target.y) };
+      const path = findPath(map, r, here, goal);
+      if (path) return drive(r, here, path.length > 0 ? path : [goal]);
+      return stay;
+    }
+    case 'retreat': {
+      // Get out of the enemy's line of sight: the nearest known floor tile hidden from it.
+      const threat = r.enemyPos ?? r.lastSeenPos;
+      if (!threat) return stay;
+      const km = knownMapOf(map, r);
+      if (!losClear(km, r.x, r.y, threat.x, threat.y)) return stay; // already hidden
+      const path = findPathTo(map, r, here, `hide:${tileOf(threat.x)},${tileOf(threat.y)}`, (x, y) =>
+        !losClear(km, centerOf(x), centerOf(y), threat.x, threat.y),
+      );
+      if (path) return drive(r, here, path);
+      return stay;
     }
     case 'chase': {
       const goal = r.lastKnown;
@@ -284,6 +328,7 @@ export function runMatch(input: MatchInput): MatchOutput {
       }
       if (me.perception.state === 'aware') {
         me.enemyPos = { x: enemy.x, y: enemy.y };
+        me.lastSeenPos = { x: enemy.x, y: enemy.y };
         me.lastKnown = null;
         markKnown(map, me, tileOf(enemy.x), tileOf(enemy.y));
       } else {
@@ -298,15 +343,23 @@ export function runMatch(input: MatchInput): MatchOutput {
     // Phase 2: Decide.
     for (let i = 0; i < 2; i++) {
       const me = robots[i];
+      const enemy = robots[1 - i];
+      const aware = me.perception.state === 'aware';
+      const ex = enemy.x - me.x;
+      const ey = enemy.y - me.y;
       me.decision = me.brain({
         tick,
         aware: me.perception.state === 'aware',
         tookDamage: tick <= me.hitUntil,
         hasLastKnown: me.lastKnown !== null,
-        gunReady: me.gunState.phase === 'ready',
+        gunReady: me.gunState.phase !== 'cooldown', // ready or winding up: the shot is still coming
         hp: me.hp,
         maxHp: me.stats.hull,
         heading: me.heading,
+        enemyDistSq: aware ? ex * ex + ey * ey : -1,
+        enemyHp: aware ? enemy.hp : -1,
+        enemyMaxHp: aware ? enemy.stats.hull : -1,
+        ticksSinceLost: !aware && me.perception.lostTick !== null ? tick - me.perception.lostTick : -1,
       });
       const key = `${me.decision.action}/${me.decision.branch}`;
       if (key !== me.lastDecisionKey) {

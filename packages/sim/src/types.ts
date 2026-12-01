@@ -39,7 +39,7 @@ export interface Gun {
   aimTolerance: number; // degrees
 }
 
-export type Action = 'fire' | 'chase' | 'turnToHit' | 'explore' | 'sweep' | 'hold';
+export type Action = 'fire' | 'chase' | 'charge' | 'retreat' | 'turnToHit' | 'explore' | 'sweep' | 'hold';
 
 /** What a brain can read each tick. */
 export interface Sensors {
@@ -47,10 +47,14 @@ export interface Sensors {
   aware: boolean; // "enemy visible" - true only in the Aware state
   tookDamage: boolean;
   hasLastKnown: boolean; // an unvisited last known enemy position exists
-  gunReady: boolean;
+  gunReady: boolean; // not cooling down (Ready or winding up)
   hp: number;
   maxHp: number;
   heading: number;
+  enemyDistSq: number; // squared distance to the enemy in units, -1 unless Aware
+  enemyHp: number; // -1 unless Aware
+  enemyMaxHp: number; // -1 unless Aware
+  ticksSinceLost: number; // ticks since sight was lost from Aware, -1 if never or Aware now
 }
 
 export interface Decision {
