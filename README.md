@@ -122,9 +122,10 @@ The app has three screens: **Build** (the brain), **Garage** (the robot) and **F
 | Rewards | Challenges only (practice pays nothing). Win: 100 + 10·L XP and 150 + 20·L credits for a level L bot. Draw 60 XP / 80 cr, loss 40 / 50. Half against bots more than 2 levels below |
 
 **Guns.** Blaster: 12 damage, 2 shots/s, never misses in range (6 tiles). Scatter: 5 pellets of 7, about 0.87 volleys/s,
-4 tiles, each pellet hits for sure within 1 tile and loses 15% per tile after. Pulse: 5 damage, about 6.7 shots/s, 90%
-accuracy, overheats after about 4 s of fire and then locks until fully cooled. Armor takes a flat amount off every hit
-and every pellet, but never more than half of it, so it hurts Scatter and Pulse most. Accuracy rolls use the match's
+4 tiles, each pellet hits for sure within 1 tile and loses 15% per tile after. Pulse: 5 damage, about 6.7 shots/s, 85%
+accuracy, armor-piercing, overheats after about 4 s of fire and then locks until fully cooled. Armor takes a flat
+amount off every hit and every pellet, but never more than half of it, so it hurts the Scatter most and the Pulse not
+at all. Accuracy rolls use the match's
 seeded random generator.
 
 **Equipment.** Shield: blocks shots arriving within 45° of the robot's heading for 2 s, and the robot's own gun cannot
@@ -142,7 +143,7 @@ Chambers (open rooms), Courtyard (open flanks round a walled core) and Long Hall
 every map in the pool: walled border, rotational symmetry, all floor connected, mirrored spawns, and a floor centre tile
 (otherwise robots on mirrored routes could never see each other). Server matches pick the maze and spawn side from the seed.
 
-**Rule changes** (`SIM_VERSION` 0.5.0; replays recorded under 0.4.0 no longer play):
+**Rule changes** (first balance pass, `SIM_VERSION` 0.5.0):
 
 - *Shrinking maze* (spec 3): from 2:00 the outer ring burns, then one more ring every 10 s, leaving a 7 x 7 core at 2:50.
   Burning ground costs 2 HP per second; armor and shields do not help. Explore steers clear of rings that burn within
@@ -150,8 +151,9 @@ every map in the pool: walled border, rotational symmetry, all floor connected, 
   their own (the Camper template now does at 1:50, with "If match time over 110 s → Explore").
 - *Explore looks, not just maps*: when every tile is known, it still visits tiles that were known only from a
   neighbour's sides and never seen, so a robot waiting in a dead end gets found.
-- *Fair spawns*: path ties break north, east, south, west for the near spawn and in the same order turned 180° for the
-  far spawn, so mirrored robots take mirrored routes. Before, the first spawn won 42-64% depending on the maze; now 50%.
+- *Fair spawns*: path ties break in the same order turned 180° for the far spawn, so mirrored robots take mirrored
+  routes. Before, the first spawn won 42-64% depending on the maze; now 50%. (The second pass draws that order from the
+  seed; see below.)
 - *Armor* never takes off more than half a hit.
 
 **Balance harness** (spec 9). `npx tsx scripts/harness.ts <level> <opponents per build>` builds every brain x gun x
@@ -170,9 +172,47 @@ What the first pass found and changed:
 | Scatter was the weakest gun (37-42%) | 7 damage per pellet, faster cooldown, 4-tile range, less spread |
 | Campers burned in their corners | Camper template leaves at 1:50 |
 
-Still open for the next pass: at level 10, where robots can afford 2 armor, defense focus wins 61% and Pulse and
-Scatter trail the Blaster; Courtyard draws 23% at level 10; the Survivor brain retreats too readily (28-30%). The
-challenge ladder (`npm run balance`) has no wall: every bot is beaten by several typical builds, and no build beats them all.
+### Second balance pass
+
+The harness now also prints matchup tables (gun vs gun, gun vs the opponent's stat focus, focus vs focus) and which
+maze and brain pairs draw, which is what pointed at each fix below. Rule changes (`SIM_VERSION` 0.6.0; replays recorded
+under 0.5.0 or earlier no longer play):
+
+- *Seeded tie-breaks*: each robot's path tie-break order is drawn from the match seed (turned 180° for the far spawn).
+  Fair on average, and two robots with the same movement no longer follow exactly mirrored routes, which had kept
+  some pairs from ever meeting.
+- *Explore ends at the centre*: with nothing left to see, Explore heads for the centre tile before sweeping. On
+  Courtyard, robots that had finished exploring used to sweep in opposite corners of the safe core, out of sensor range.
+- *Retreat avoids fire*: it prefers cover that is not burning or about to.
+- *Armor-piercing Pulse*: armor does not reduce Pulse hits; Pulse accuracy 85% (was 90%).
+
+Template and challenge changes: the Survivor template retreats only when losing (my HP below 30% and the enemy's not
+below 40%); before, it turned away from even fights and lost them (9 nodes, needs level 5). Brawler (level 3) keeps
+only its speed upgrades, Guardian (level 5) gets its damage upgrades back, Survivor (level 6) upgrades Pulse damage and
+accuracy instead of cooling, which never mattered.
+
+| | Before | After |
+| --- | --- | --- |
+| Draws, level 10 | 3.5-23.4% (Courtyard 23.4%) | 2.9-6.2% |
+| Brains (template averages), level 6 / 10 | 32-65% / 31-58% | 47-54% / 48-55% |
+| Guns, level 6 (Pulse / Scatter / Blaster) | 53 / 47 / 50% | 53 / 51 / 45% |
+| Guns, level 10 | 43 / 54 / 53% | 47 / 52 / 52% |
+| Pulse against defense-focused builds, level 10 | 24% | 55% |
+| Stat focuses (offense / defense / mobility), level 10 | 47 / 58 / 45% | 54 / 52 / 45% |
+| First spawn wins | 49-51% | 48-50% |
+
+Tried and dropped: capping armor at a third of a hit instead of half (no effect at the damage values robots actually
+use), Pulse overheating sooner (fights end before it overheats), Blaster range 7 tiles (no help at level 6, and it made
+long-range Campers 76-80% at level 10).
+
+The challenge ladder (`npm run balance`, 10 fights per cell): every bot is beaten by some typical builds and beats
+others, and which builds work changes from bot to bot.
+
+Still open: the Blaster trails at level 6 (45%), losing to opponents who spend on reaction and sight; a Camper with a
+Blaster, shield and sight upgrades reaches 75-80% at level 10; the weakest stat focus is defense at level 6 and
+mobility at level 10 (45% each).
+
+### Isometric view and tour
 
 **Isometric view.** Walls as shaded blocks, robots as small tanks with a turret and barrel showing their heading,
 depth-sorted, with an outline when a robot stands behind a wall; cones, fog, burning rings, shots, shields and HP bars

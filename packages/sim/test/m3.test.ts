@@ -62,6 +62,13 @@ describe('Scatter', () => {
 });
 
 describe('Pulse', () => {
+  it('pierces armor', () => {
+    const out = run(corridor(2), [{ name: 'A', brain: duelist, gun: PULSE }, { name: 'B', brain: idle, stats: { armor: 3, hull: 500 } }], 120);
+    const hits = damages(out, 1);
+    expect(hits.length).toBeGreaterThan(5);
+    expect(hits.every((d) => d === 5)).toBe(true);
+  });
+
   it('overheats under sustained fire and locks until fully cooled', () => {
     const out = run(corridor(3), [{ name: 'A', brain: duelist, gun: PULSE }, { name: 'B', brain: idle, stats: { hull: 2000 } }], 400);
     const over = out.events.find((e) => e.robot === 0 && e.type === 'overheat');

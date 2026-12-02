@@ -52,6 +52,7 @@ export interface Gun {
   heatPerShot: number; // 0 = the gun never overheats
   maxHeat: number; // at this heat the gun locks until fully cooled
   cooling: number; // heat lost per tick
+  pierce?: number; // armor this gun ignores on each hit (default 0)
 }
 
 export type Action = 'fire' | 'chase' | 'charge' | 'retreat' | 'turnToHit' | 'explore' | 'sweep' | 'hold' | 'shield' | 'repair';
@@ -212,11 +213,12 @@ export const PULSE: Gun = {
   range: 5000,
   aimTolerance: 5,
   pellets: 1,
-  accuracy: 90,
+  accuracy: 85,
   falloff: 3,
   heatPerShot: 10,
   maxHeat: 100,
   cooling: 2, // overheats after about 4 seconds of fire, then locks for 2.5 seconds
+  pierce: 99, // armor-piercing: armor does not reduce its hits
 };
 
 export const GUNS = { blaster: BLASTER, scatter: SCATTER, pulse: PULSE } as const;

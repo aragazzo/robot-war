@@ -66,14 +66,14 @@ export const GUN_TRACKS: Record<GunKey, (Track & { key: keyof Gun })[]> = {
     { key: 'damage', label: 'Damage', values: [5, 6, 7], fmt: (v) => `${v}`, better: 'higher' },
     { key: 'cooling', label: 'Cooling', values: [2, 3, 4, 5], fmt: (v) => `${v * 20} heat/s`, better: 'higher' },
     { key: 'heatPerShot', label: 'Heat per shot', values: [10, 9, 8, 7, 6, 5], fmt: (v) => `${v}%`, better: 'lower' },
-    { key: 'accuracy', label: 'Accuracy', values: [90, 92, 94, 96, 98, 100], fmt: (v) => `${v}%`, better: 'higher' },
+    { key: 'accuracy', label: 'Accuracy', values: [85, 88, 91, 94, 97, 100], fmt: (v) => `${v}%`, better: 'higher' },
   ],
 };
 
 export const GUN_INFO: Record<GunKey, { label: string; price: number; level: number; plays: string }> = {
   blaster: { label: 'Blaster', price: 0, level: 1, plays: 'Balanced starter. Never misses within range.' },
   scatter: { label: 'Scatter', price: 300, level: 3, plays: 'Corner ambusher. 5 pellets, deadly up close, reaches 4 tiles, hurt most by armor.' },
-  pulse: { label: 'Pulse', price: 300, level: 3, plays: 'Sustained pressure. Fast weak shots that overheat after about 4 seconds.' },
+  pulse: { label: 'Pulse', price: 300, level: 3, plays: 'Sustained pressure. Fast weak shots that pierce armor, and overheat after about 4 seconds.' },
 };
 
 export const MODULE_INFO: Record<Module, { label: string; price: number; about: string }> = {
@@ -372,10 +372,10 @@ function botProfile(level: number, gun: GunKey, modules: Module[], priorities: S
 export const CHALLENGES: Challenge[] = [
   { key: 'rookie', name: 'Rookie Camper', level: 1, brain: 'camper', about: 'Sits at spawn and sweeps.', profile: botProfile(1, 'blaster', [], ['hull', 'turnSpeed'], ['damage']) },
   { key: 'scout', name: 'Scout', level: 2, brain: 'hunter', about: 'Fast explorer with long sight.', profile: botProfile(2, 'blaster', [], ['sensorRange', 'moveSpeed', 'fov'], ['damage']) },
-  { key: 'brawler', name: 'Brawler', level: 3, brain: 'hunter', about: 'Scatter gun, closes in fast.', profile: botProfile(3, 'scatter', [], ['moveSpeed', 'hull'], ['damage', 'cooldown']) },
+  { key: 'brawler', name: 'Brawler', level: 3, brain: 'hunter', about: 'Scatter gun, closes in fast.', profile: botProfile(3, 'scatter', [], ['moveSpeed'], []) },
   { key: 'sentinel', name: 'Sentinel', level: 4, brain: 'camper', about: 'Pulse turret with quick reactions.', profile: botProfile(4, 'pulse', ['shield'], ['reaction', 'turnSpeed', 'fov'], ['cooling']) },
-  { key: 'guardian', name: 'Guardian', level: 5, brain: 'guardian', about: 'Raises a shield when it sees you.', profile: botProfile(5, 'blaster', ['shield'], ['hull', 'reaction', 'armor'], ['cooldown']) },
-  { key: 'survivor', name: 'Survivor', level: 6, brain: 'survivor', about: 'Retreats out of sight when hurt.', profile: botProfile(6, 'pulse', ['repair'], ['reaction', 'hull', 'moveSpeed'], ['cooling', 'heatPerShot']) },
+  { key: 'guardian', name: 'Guardian', level: 5, brain: 'guardian', about: 'Raises a shield when it sees you.', profile: botProfile(5, 'blaster', ['shield'], ['hull', 'reaction', 'armor'], ['damage', 'cooldown']) },
+  { key: 'survivor', name: 'Survivor', level: 6, brain: 'survivor', about: 'Retreats out of sight when hurt.', profile: botProfile(6, 'pulse', ['repair'], ['reaction', 'hull', 'moveSpeed'], ['damage', 'accuracy']) },
   { key: 'ambusher', name: 'Ambusher', level: 7, brain: 'survivor', about: 'Armored Scatter brawler that backs off when hurt.', profile: botProfile(7, 'scatter', ['shield'], ['armor', 'hull', 'reaction', 'turnSpeed'], ['damage', 'falloff']) },
   { key: 'medic', name: 'Field Medic', level: 8, brain: 'medic', about: 'Hunts, then patches itself up mid-fight.', profile: botProfile(8, 'blaster', ['repair', 'shield'], ['reaction', 'sensorRange', 'hull', 'moveSpeed'], ['damage', 'cooldown', 'range']) },
   { key: 'juggernaut', name: 'Juggernaut', level: 9, brain: 'guardian', about: 'Heavy armor, shield and a Scatter.', profile: botProfile(9, 'scatter', ['shield', 'repair'], ['armor', 'hull', 'moveSpeed', 'reaction'], ['damage', 'cooldown', 'windup']) },

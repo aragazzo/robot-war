@@ -538,7 +538,7 @@ export function runMatch(input: MatchInput): MatchOutput {
           if (gun.pellets > 1) data.pellets = landed;
           emit(tick, i, 'shot', data);
           if (blocked) emit(tick, 1 - i, 'blocked');
-          if (landed > 0) hits.push({ from: i, to: 1 - i, amount: landed * armored(gun.damage, enemy.stats.armor) });
+          if (landed > 0) hits.push({ from: i, to: 1 - i, amount: landed * armored(gun.damage, Math.max(0, enemy.stats.armor - (gun.pierce ?? 0))) });
           g.phase = 'cooldown';
           g.remaining = gun.cooldown;
           if (gun.maxHeat > 0) {
