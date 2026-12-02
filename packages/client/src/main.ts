@@ -8,7 +8,6 @@ import Phaser from 'phaser';
 import {
   CHALLENGES,
   GUN_INFO,
-  M1_MAP,
   MAP_POOL,
   MAX_NODE_BUDGET,
   mapByKey,
@@ -320,6 +319,10 @@ function startViewer(s: MatchScene): void {
   });
 
   show = (x) => {
+    if (x.map.width !== viewMap.width || x.map.height !== viewMap.height) {
+      viewMap = x.map;
+      applyMode();
+    }
     endTick = x.out.endTick;
     scrub.max = String(x.out.frames.length - 1);
     reveal = x.final;
@@ -512,12 +515,14 @@ function initialMode(): ViewMode {
   return window.innerWidth >= 700 ? 'iso' : 'top';
 }
 let viewMode: ViewMode = initialMode();
+// The map the camera is sized for: maps can differ in size, so this follows the replay on show.
+let viewMap: GameMap = MAP_POOL[0].map;
 
 function applyMode(): void {
-  const { width, height } = viewSize(M1_MAP, viewMode);
+  const { width, height } = viewSize(viewMap, viewMode);
   $('#game').style.aspectRatio = `${width} / ${height}`;
   document.querySelectorAll<HTMLButtonElement>('.modebtn').forEach((b) => b.classList.toggle('active', b.dataset.mode === viewMode));
-  scene?.setMode(viewMode, M1_MAP);
+  scene?.setMode(viewMode, viewMap);
   scene?.game.scale.refresh();
 }
 
@@ -525,7 +530,7 @@ function applyMode(): void {
 let game: Phaser.Game | null = null;
 function ensureGame(): void {
   if (game) return;
-  const size = viewSize(M1_MAP, viewMode);
+  const size = viewSize(viewMap, viewMode);
   game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',

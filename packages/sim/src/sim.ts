@@ -29,6 +29,8 @@ import { angleDiff, bearing, inCone, norm, turnToward } from './trig';
 import {
   KNOWN_FLOOR,
   KNOWN_WALL,
+  KNOWN_WATER,
+  WATER,
   NEIGHBORS,
   NEIGHBOR_ORDERS,
   rotateOrder,
@@ -53,14 +55,23 @@ interface GunState {
 // ---------- Shrinking maze (spec 3) ----------
 
 export const HAZARD_START = 2400; // 2 minutes: the outer ring starts burning
-export const HAZARD_STEP = 200; // then one more ring every 10 seconds
+export const HAZARD_LAST = 3400; // 2:50: the last ring starts burning
 export const HAZARD_EVERY = 10; // burning ground takes 1 HP every 10 ticks (2 HP per second)
-export const HAZARD_MAX_RING = 6; // leaves a safe core in the middle
+
+/**
+ * The shrinking plan for a map: rings burn one after another from 2:00 to 2:50, leaving a 7 x 7
+ * safe core whatever the map size. On a 21 x 21 map that is 6 rings, one every 10 seconds.
+ */
+export function hazardPlan(map: Pick<GameMap, 'width' | 'height'>): { maxRing: number; step: number } {
+  const maxRing = Math.max(1, Math.floor(Math.min(map.width, map.height) / 2) - 4);
+  return { maxRing, step: maxRing > 1 ? Math.floor((HAZARD_LAST - HAZARD_START) / (maxRing - 1)) : HAZARD_LAST - HAZARD_START };
+}
 
 /** How many rings are burning at this tick (0 = none). Ring 1 is the outermost floor ring. */
-export function hazardRing(tick: number): number {
+export function hazardRing(tick: number, map: Pick<GameMap, 'width' | 'height'>): number {
   if (tick < HAZARD_START) return 0;
-  return Math.min(HAZARD_MAX_RING, 1 + Math.floor((tick - HAZARD_START) / HAZARD_STEP));
+  const { maxRing, step } = hazardPlan(map);
+  return Math.min(maxRing, 1 + Math.floor((tick - HAZARD_START) / step));
 }
 
 /** A tile's ring: its distance from the map edge (the border wall is ring 0). */
@@ -97,6 +108,8 @@ interface Robot {
   gunState: GunState;
   known: Int8Array;
   seen: Uint8Array; // tiles whose center has been in direct view
+  blocked: Uint8Array; // tiles known to be out of sight from blockedAt
+  blockedAt: number; // the position (x * 65536 + y) blocked was worked out for
   revealed: number[]; // tile indices learned this tick
   knownVersion: number; // bumps whenever `known` changes (invalidates cached paths)
   order: readonly TilePos[]; // path tie-break order, turned 180 degrees for the far spawn
@@ -144,6 +157,8 @@ function makeRobot(input: MatchInput, i: 0 | 1, orderIndex: number): Robot {
     gunState: { phase: 'ready', remaining: 0, heat: 0 },
     known: new Int8Array(input.map.width * input.map.height),
     seen: new Uint8Array(input.map.width * input.map.height),
+    blocked: new Uint8Array(input.map.width * input.map.height),
+    blockedAt: -1,
     revealed: [],
     knownVersion: 0,
     // Path ties break in an order drawn from the match seed, turned 180 degrees for the far spawn:
@@ -181,7 +196,7 @@ function markKnown(map: GameMap, r: Robot, tx: number, ty: number): void {
   if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return;
   const idx = ty * map.width + tx;
   if (r.known[idx] !== UNKNOWN) return;
-  r.known[idx] = isWall(map, tx, ty) ? KNOWN_WALL : KNOWN_FLOOR;
+  r.known[idx] = isWall(map, tx, ty) ? KNOWN_WALL : map.tiles[idx] === WATER ? KNOWN_WATER : KNOWN_FLOOR;
   r.revealed.push(idx);
   r.knownVersion++;
 }
@@ -197,7 +212,7 @@ function markSeen(map: GameMap, r: Robot, tx: number, ty: number): void {
   if (r.seen[idx]) return;
   r.seen[idx] = 1;
   markKnown(map, r, tx, ty);
-  if (!isWall(map, tx, ty)) for (const n of NEIGHBORS) markKnown(map, r, tx + n.x, ty + n.y);
+  if (map.tiles[idx] === 0) for (const n of NEIGHBORS) markKnown(map, r, tx + n.x, ty + n.y);
 }
 
 /** Mark every tile the robot can currently see. */
@@ -210,14 +225,22 @@ function updateKnowledge(map: GameMap, r: Robot): void {
   const maxX = Math.min(map.width - 1, tileOf(r.x + range));
   const minY = Math.max(0, tileOf(r.y - range));
   const maxY = Math.min(map.height - 1, tileOf(r.y + range));
+  // Line of sight depends only on position, so tiles found hidden stay hidden until the robot
+  // moves: remember them rather than retracing the same rays every tick (a sweeping robot).
+  if (r.blockedAt !== r.x * 65536 + r.y) {
+    r.blocked.fill(0);
+    r.blockedAt = r.x * 65536 + r.y;
+  }
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
-      if (r.seen[y * map.width + x]) continue;
+      const i = y * map.width + x;
+      if (r.seen[i] || r.blocked[i]) continue;
       const dx = centerOf(x) - r.x;
       const dy = centerOf(y) - r.y;
       if (dx * dx + dy * dy > range * range) continue;
       if (!inCone(r.heading, half, dx, dy)) continue;
       if (losClear(map, r.x, r.y, centerOf(x), centerOf(y), true)) markSeen(map, r, x, y);
+      else r.blocked[i] = 1;
     }
   }
 }
@@ -248,7 +271,7 @@ function findPathTo(
 /** The map as this robot knows it: known walls are walls, everything else counts as open. */
 function knownMapOf(map: GameMap, r: Robot): GameMap {
   if (r.knownMap && r.knownMap.version === r.knownVersion) return r.knownMap.map;
-  const tiles = Array.from(r.known, (k) => (k === KNOWN_WALL ? 1 : 0));
+  const tiles = Array.from(r.known, (k) => (k === KNOWN_WALL ? 1 : k === KNOWN_WATER ? WATER : 0));
   const m: GameMap = { width: map.width, height: map.height, tiles, spawns: map.spawns };
   r.knownMap = { version: r.knownVersion, map: m };
   return m;
@@ -496,7 +519,7 @@ export function runMatch(input: MatchInput): MatchOutput {
 
     // Phase 3: Move. Both plans come from the same snapshot, then apply together.
     // Explore steers clear of rings that burn now or within 5 seconds.
-    const danger = input.shrink === false ? 0 : hazardRing(tick + HAZARD_STEP / 2);
+    const danger = input.shrink === false ? 0 : hazardRing(tick + Math.floor(hazardPlan(map).step / 2), map);
     for (const r of robots) r.danger = danger;
     const plans = [planMove(map, robots[0], robots[0].decision.action), planMove(map, robots[1], robots[1].decision.action)];
     const sepX = plans[0].x - plans[1].x;
@@ -601,8 +624,8 @@ export function runMatch(input: MatchInput): MatchOutput {
     }
 
     // Phase 4c: The shrinking maze (spec 3). Burning ground costs HP; armor and shields do not help.
-    const ring = input.shrink === false ? 0 : hazardRing(tick);
-    if (ring > 0 && tick === HAZARD_START + (ring - 1) * HAZARD_STEP) emit(tick, -1, 'hazard', { ring });
+    const ring = input.shrink === false ? 0 : hazardRing(tick, map);
+    if (ring > 0 && tick === HAZARD_START + (ring - 1) * hazardPlan(map).step) emit(tick, -1, 'hazard', { ring });
     if (ring > 0 && tick % HAZARD_EVERY === 0) {
       for (const r of robots) {
         if (r.hp > 0 && ringOf(map, tileOf(r.x), tileOf(r.y)) <= ring) r.hp = Math.max(0, r.hp - 1);

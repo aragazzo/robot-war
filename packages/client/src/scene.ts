@@ -210,7 +210,7 @@ export class MatchScene extends Phaser.Scene {
       this.drawIso(tick, frac, viewer, viewerFrame?.perception === 'aware');
       return;
     }
-    const burning = hazardRing(tick);
+    const burning = hazardRing(tick, map);
 
     // Tiles.
     for (let y = 0; y < map.height; y++) {
@@ -373,7 +373,7 @@ export class MatchScene extends Phaser.Scene {
     const g = this.g;
     const f0 = out.frames[tick];
     const f1 = out.frames[Math.min(tick + 1, out.frames.length - 1)];
-    const burning = hazardRing(tick);
+    const burning = hazardRing(tick, map);
     const known = (idx: number) => viewer < 0 || r.firstKnown[viewer as 0 | 1][idx] <= tick;
     const T = TILE;
     const corners = (x: number, y: number, z: number) => [

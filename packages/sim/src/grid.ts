@@ -4,6 +4,12 @@ import { TILE, type GameMap } from './types';
 export const UNKNOWN = 0;
 export const KNOWN_FLOOR = 1;
 export const KNOWN_WALL = 2;
+export const KNOWN_WATER = 3;
+
+// Map tiles: 0 floor, 1 wall (blocks movement and sight), 2 water (blocks movement, not sight).
+export const FLOOR = 0;
+export const WALL = 1;
+export const WATER = 2;
 
 export interface TilePos {
   x: number;
@@ -18,10 +24,10 @@ export function centerOf(tile: number): number {
   return tile * TILE + TILE / 2;
 }
 
-/** Out-of-bounds counts as wall. */
+/** Does this tile block sight and shots? Walls do, water does not. Out-of-bounds counts as wall. */
 export function isWall(map: GameMap, tx: number, ty: number): boolean {
   if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return true;
-  return map.tiles[ty * map.width + tx] === 1;
+  return map.tiles[ty * map.width + tx] === WALL;
 }
 
 /**

@@ -72,3 +72,19 @@ describe('Skirmisher template', () => {
     expect(() => compileGraph(g, 11)).toThrow();
   });
 });
+
+describe('water', () => {
+  // A and B face each other across a two-tile river with no bridge.
+  const RIVER = parseMap(['#########', '#..~~...#', '#########'], [spawnAt(1, 1, 0), spawnAt(6, 1, 180)]);
+
+  it('can be seen and shot across', () => {
+    const out = run(RIVER, duelist, idle, 120);
+    expect(out.events.some((e) => e.robot === 1 && e.type === 'damage')).toBe(true);
+  });
+
+  it('cannot be driven through', () => {
+    const charge: Brain = (s) => ({ action: s.aware || s.hasLastKnown ? 'charge' : 'hold', branch: 'go' });
+    const out = run(RIVER, charge, idle, 300);
+    expect(out.frames.every((f) => f.robots[0].x < 3000)).toBe(true); // never onto the water at x = 3, 4
+  });
+});

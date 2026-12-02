@@ -29,7 +29,7 @@ export const STAT_TRACKS: Record<StatKey, Track> = {
   sensorRange: {
     key: 'sensorRange',
     label: 'Sensor range',
-    values: [5000, 5600, 6100, 6600, 7000, 7400, 7800, 8200, 8500, 8800, 9000],
+    values: [7000, 7500, 8000, 8400, 8800, 9100, 9400, 9600, 9800, 9900, 10000],
     fmt: tiles,
     better: 'higher',
   },

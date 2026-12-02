@@ -1,9 +1,9 @@
 export * from './types';
-export { runMatch, hazardRing, ringOf, armored, HAZARD_START, HAZARD_STEP, HAZARD_EVERY, HAZARD_MAX_RING } from './sim';
+export { runMatch, hazardRing, hazardPlan, ringOf, armored, HAZARD_START, HAZARD_LAST, HAZARD_EVERY } from './sim';
 export { hunter, camper, duelist, idle } from './brains';
 export * from './maps';
 export { updatePerception, INITIAL_PERCEPTION, type Perception } from './perception';
-export { losClear, bfsPath, tileOf, centerOf, UNKNOWN, KNOWN_FLOOR, KNOWN_WALL } from './grid';
+export { losClear, bfsPath, tileOf, centerOf, UNKNOWN, KNOWN_FLOOR, KNOWN_WALL, KNOWN_WATER, FLOOR, WALL, WATER } from './grid';
 export { bearing, inCone, angleDiff, turnToward } from './trig';
 export * from './graph';
 export * from './progression';

@@ -1,6 +1,6 @@
 // Shared types for the simulation. All numeric values are integers.
 
-export const SIM_VERSION = '0.7.0'; // bumped when match rules change; a replay only runs on the version that made it
+export const SIM_VERSION = '0.8.0'; // bumped when match rules change; a replay only runs on the version that made it
 export const TILE = 1000; // units per tile
 export const ROBOT_RADIUS = 300;
 export const TICKS_PER_SECOND = 20;
@@ -26,7 +26,7 @@ export interface Pose {
 export interface GameMap {
   width: number; // tiles
   height: number; // tiles
-  tiles: number[]; // row-major, 1 = wall, 0 = floor
+  tiles: number[]; // row-major: 0 floor, 1 wall (blocks movement and sight), 2 water (blocks movement only)
   spawns: [Pose, Pose];
 }
 
@@ -169,7 +169,7 @@ export interface MatchOutput {
 export const BASE_STATS: Stats = {
   moveSpeed: 100,
   turnSpeed: 9,
-  sensorRange: 5000,
+  sensorRange: 7000, // 5 tiles in the M1 spec; 7 since the open battle maps
   fov: 90,
   reaction: 12,
   hull: 100,
