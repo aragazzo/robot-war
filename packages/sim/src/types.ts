@@ -1,20 +1,21 @@
 // Shared types for the simulation. All numeric values are integers.
 
-export const SIM_VERSION = '0.6.0'; // bumped when match rules change; a replay only runs on the version that made it
+export const SIM_VERSION = '0.7.0'; // bumped when match rules change; a replay only runs on the version that made it
 export const TILE = 1000; // units per tile
 export const ROBOT_RADIUS = 300;
 export const TICKS_PER_SECOND = 20;
 export const DEFAULT_TICK_LIMIT = 3600; // 3 minutes
 export const QUICK_REACQUIRE_TICKS = 40; // 2 seconds
 export const HIT_MEMORY_TICKS = 20; // how long the "took damage" sensor stays on
+export const GUN_READY_SOON = 10; // "gun ready" also counts a cooldown with this many ticks or fewer left
 
 // Equipment modules (spec section 6). M3 ships two of them.
 export type Module = 'shield' | 'repair';
 export const SHIELD_TICKS = 40; // a raised shield lasts 2 seconds
 export const SHIELD_COOLDOWN = 300; // 15 seconds from raising to ready again, after it drops
 export const SHIELD_HALF_ARC = 45; // blocks shots arriving within 45 degrees of the robot's heading
-export const REPAIR_TICKS = 100; // the repair kit heals over 5 seconds
-export const REPAIR_PERCENT = 25; // of max hull
+export const REPAIR_TICKS = 160; // the repair kit heals over 8 seconds
+export const REPAIR_PERCENT = 20; // of max hull
 
 export interface Pose {
   x: number; // units
@@ -55,7 +56,7 @@ export interface Gun {
   pierce?: number; // armor this gun ignores on each hit (default 0)
 }
 
-export type Action = 'fire' | 'chase' | 'charge' | 'retreat' | 'turnToHit' | 'explore' | 'sweep' | 'hold' | 'shield' | 'repair';
+export type Action = 'fire' | 'chase' | 'charge' | 'retreat' | 'watch' | 'turnToHit' | 'explore' | 'sweep' | 'hold' | 'shield' | 'repair';
 
 /** What a brain can read each tick. */
 export interface Sensors {
@@ -74,6 +75,7 @@ export interface Sensors {
   shieldReady: boolean; // has a Shield module that can be raised now
   shieldUp: boolean;
   repairReady: boolean; // has an unused repair kit
+  exposed: boolean; // a clear line (by known walls) from me to where the enemy is or was last seen
 }
 
 export interface Decision {
@@ -177,9 +179,9 @@ export const BASE_STATS: Stats = {
 // Guns (spec section 6). Fire period = wind-up + cooldown ticks.
 export const BLASTER: Gun = {
   name: 'Blaster',
-  damage: 12,
-  windup: 2,
-  cooldown: 8, // 2 shots per second
+  damage: 20,
+  windup: 4,
+  cooldown: 36, // one shot every 2 seconds
   range: 6000,
   aimTolerance: 5,
   pellets: 1,
@@ -192,9 +194,9 @@ export const BLASTER: Gun = {
 
 export const SCATTER: Gun = {
   name: 'Scatter',
-  damage: 7, // per pellet
-  windup: 3,
-  cooldown: 20, // about 0.87 volleys per second
+  damage: 8, // per pellet
+  windup: 6,
+  cooldown: 74, // one volley every 4 seconds
   range: 4000,
   aimTolerance: 10,
   pellets: 5,
@@ -207,17 +209,17 @@ export const SCATTER: Gun = {
 
 export const PULSE: Gun = {
   name: 'Pulse',
-  damage: 5,
-  windup: 1,
-  cooldown: 2, // about 6.7 shots per second
+  damage: 6,
+  windup: 2,
+  cooldown: 7, // about 2.2 shots per second
   range: 5000,
   aimTolerance: 5,
   pellets: 1,
   accuracy: 85,
   falloff: 3,
-  heatPerShot: 10,
+  heatPerShot: 13,
   maxHeat: 100,
-  cooling: 2, // overheats after about 4 seconds of fire, then locks for 2.5 seconds
+  cooling: 1, // overheats after about 11 seconds of fire, then locks for 5 seconds
   pierce: 99, // armor-piercing: armor does not reduce its hits
 };
 

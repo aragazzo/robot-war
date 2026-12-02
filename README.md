@@ -33,6 +33,7 @@ This repo holds milestones 1 to 5: the deterministic match simulation, the match
 - `scripts/demo.ts` - runs Hunter vs Camper and prints the event log
 - `scripts/hashes.ts` - prints match hashes for a fixed set of bot matchups; run before and after a sim change to prove results did not move
 - `scripts/harness.ts` - the balance harness (see below)
+- `scripts/strategy.ts` - fight length, comebacks, and whether a hit-and-run brain beats a plain Hunter, per gun
 - `scripts/balance.ts` - `npm run balance`: each challenge bot against several typical player builds of its level, on every maze
 - `scripts/maps.ts` - maze generator (`npx tsx scripts/maps.ts <maze|rooms|arena|corridors> <seed>`) and pool metrics (`... check`)
 
@@ -91,17 +92,17 @@ A brain is a tree evaluated from the root 20 times a second; the first action re
 
 | Kind | Nodes |
 | --- | --- |
-| Conditions (8) | enemy visible, enemy within N tiles, my HP below N%, enemy HP below N%, gun ready, took damage, lost sight within N s, match time over N s |
+| Conditions (9) | enemy visible, enemy within N tiles, my HP below N%, enemy HP below N%, gun ready, took damage, lost sight within N s, match time over N s, in the open |
 | Logic (3) | Priority (first step that applies), If not, If / else |
-| Actions (8) | Fire, Charge, Chase, Retreat, Explore, Turn to hit, Sweep, Hold |
+| Actions (9) | Fire, Charge, Chase, Retreat, Watch, Explore, Turn to hit, Sweep, Hold |
 
 A condition node ("If ...") runs the steps inside it when it holds, otherwise evaluation moves on to the next step.
 Every node, the root included, counts toward the Processor budget: 8 at base, up to 40.
 The editor blocks a fight while any condition is empty, a value is out of range or the budget is exceeded,
 and warns about steps that can never run and about a root with no fallback action.
 
-Charge and Retreat are new in M2. "Gun ready" is true while the gun is ready or winding up, so
-"If gun ready → Fire" never cancels its own shot. These changes leave every M1 result unchanged (checked with `scripts/hashes.ts`).
+Charge and Retreat are new in M2; Watch and "in the open" came with the slower guns (see Closed test). "Gun ready" means
+the gun can fire within half a second: not overheated, and not early in a cooldown. (Equipment adds its own nodes, M3.)
 
 Builds are saved in the browser's local storage until accounts arrive in M4.
 
@@ -121,15 +122,15 @@ The app has three screens: **Build** (the brain), **Garage** (the robot) and **F
 | Levels | 1 to 10; level *n* needs 100·n XP |
 | Rewards | Challenges only (practice pays nothing). Win: 100 + 10·L XP and 150 + 20·L credits for a level L bot. Draw 60 XP / 80 cr, loss 40 / 50. Half against bots more than 2 levels below |
 
-**Guns.** Blaster: 12 damage, 2 shots/s, never misses in range (6 tiles). Scatter: 5 pellets of 7, about 0.87 volleys/s,
-4 tiles, each pellet hits for sure within 1 tile and loses 15% per tile after. Pulse: 5 damage, about 6.7 shots/s, 85%
-accuracy, armor-piercing, overheats after about 4 s of fire and then locks until fully cooled. Armor takes a flat
-amount off every hit and every pellet, but never more than half of it, so it hurts the Scatter most and the Pulse not
-at all. Accuracy rolls use the match's
-seeded random generator.
+**Guns** (slowed down after M5, see "Slower guns and tactics"). Blaster: 20 damage every 2 s (0.2 s wind-up), never
+misses in range (6 tiles). Scatter: a volley of 5 pellets of 8 every 4 s (0.3 s wind-up), 4 tiles, each pellet hits for
+sure within 1 tile and loses 15% per tile after. Pulse: 6 damage about 2.2 times a second, 85% accuracy,
+armor-piercing; overheats after about 11 s of fire and then locks for 5 s. Armor takes a flat amount off every hit and
+every pellet, but never more than half of it, so it hurts the Scatter most and the Pulse not at all. Accuracy rolls use
+the match's seeded random generator.
 
 **Equipment.** Shield: blocks shots arriving within 45° of the robot's heading for 2 s, and the robot's own gun cannot
-fire while it is up; ready again 15 s after it drops. Repair kit: once per match, 25% of max hull over 5 s. Each adds an
+fire while it is up; ready again 15 s after it drops. Repair kit: once per match, 20% of max hull over 8 s. Each adds an
 action node and a condition node; the editor greys them out until the module is equipped.
 
 **Challenges.** Run on the server (M4). Ten bots, one per level, with brains from the templates and upgrades worth roughly what a player can
@@ -211,6 +212,48 @@ others, and which builds work changes from bot to bot.
 Still open: the Blaster trails at level 6 (45%), losing to opponents who spend on reaction and sight; a Camper with a
 Blaster, shield and sight upgrades reaches 75-80% at level 10; the weakest stat focus is defense at level 6 and
 mobility at level 10 (45% each).
+
+### Slower guns and tactics
+
+Fights used to be "find the other tank, then shoot until it dies": about 4 seconds from the first hit to the kill, the
+robot that hit first almost always won, and playing smart was punished. Slowing the guns alone made fights longer but
+not smarter, because the robots could not use the time: a tank must face the way it drives, so ducking into cover meant
+turning its back for a second and a half, and "enemy visible" switched off as soon as it turned, so it dithered in the
+open. Three changes together fixed that (`SIM_VERSION` 0.7.0):
+
+- *Slower guns*, about 2.5 times less damage per second, each keeping its character (numbers above).
+- *Retreat backs away* at half speed when that keeps its front toward the enemy, instead of always turning around.
+  All other movement still faces the way it drives (spec 12.4).
+- *Watch* (new action): stop and face where the enemy was last seen, so a robot waiting in cover is aimed at the corner.
+- *In the open* (new condition): nothing it knows of blocks the line to where the enemy was last seen. Unlike "enemy
+  visible", it does not depend on which way the robot is facing.
+- *Gun ready* now means "can fire within half a second". Before, the Pulse's short gaps between shots made it flicker.
+
+A new template, **Skirmisher** (12 nodes, level 5), uses them: fire when the gun is ready; while it cools down and
+in the open, back into cover; watch the corner; peek again when ready. `scripts/strategy.ts` measures, per gun, the fight
+length (first hit to kill), how often the robot that was 15+ HP points behind still won, and how often the Skirmisher
+beats a plain Hunter with the same robot:
+
+| | Old guns | Slower guns only | Slower guns + tactics |
+| --- | --- | --- | --- |
+| Fight length | 2.9-4.0 s | 8.0-8.8 s | 8.1-8.3 s |
+| Skirmisher beats Hunter: Blaster / Scatter / Pulse | 5 / 21 / 25% | 8 / 11 / 3% | 49 / 34 / 50% |
+| Comebacks (Skirmisher vs Hunter), Blaster | — | — | 31% |
+| The new movement and conditions with the old guns: Skirmisher beats Hunter (Blaster) | 8% | | |
+
+The last row is the check that both halves are needed: with fast guns there is no time to use cover.
+
+Harness after the change, levels 6 / 10: guns 47-52% at both levels (Pulse / Blaster / Scatter 52 / 50 / 47% and
+48 / 51 / 52%), brains 45-59% with the smarter ones ahead (Medic 55-59%, Skirmisher 52-55%, plain Hunter 46-50%),
+draws 1-4%, first spawn 48-51%. Getting there took a few rounds: long fights made the repair kit much stronger (now
+20% over 8 s, was 25% over 5 s), Scatter hit-and-run was 73-80% (Scatter 8 per pellet, was 9), and fire rates turned
+out to be very sensitive (a Blaster 10% faster went from 45% to 60%). Challenge bots were retuned (Sentinel buys Pulse
+damage, Survivor only accuracy, Ambusher is now a Scatter Skirmisher); every bot is beaten by some typical builds and beats
+others. Full matches still simulate in 3-17 ms bundled.
+
+Still open: some specific combinations reach 70-78% at a level (for example Scatter Skirmisher with a repair kit, or a
+Camper with a Blaster and a shield); defense is the weakest stat focus at level 6 (42%) and the strongest at level 10
+(58%); the Survivor brain trails (45-46%).
 
 ### Isometric view and tour
 

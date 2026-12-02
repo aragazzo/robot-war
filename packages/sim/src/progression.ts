@@ -51,34 +51,34 @@ export const STAT_KEYS = Object.keys(STAT_TRACKS) as StatKey[];
 /** Gun upgrade tracks (spec 6, up to 5 tiers each). `key` is the Gun field it sets. */
 export const GUN_TRACKS: Record<GunKey, (Track & { key: keyof Gun })[]> = {
   blaster: [
-    { key: 'damage', label: 'Damage', values: [12, 13, 14, 15, 16, 17], fmt: (v) => `${v}`, better: 'higher' },
-    { key: 'cooldown', label: 'Cooldown', values: [8, 7, 6, 5], fmt: ms, better: 'lower' },
-    { key: 'windup', label: 'Wind-up', values: [2, 1], fmt: ms, better: 'lower' },
+    { key: 'damage', label: 'Damage', values: [20, 21, 22, 23, 24, 25], fmt: (v) => `${v}`, better: 'higher' },
+    { key: 'cooldown', label: 'Cooldown', values: [36, 33, 30, 27], fmt: ms, better: 'lower' },
+    { key: 'windup', label: 'Wind-up', values: [4, 3, 2], fmt: ms, better: 'lower' },
     { key: 'range', label: 'Range', values: [6000, 6500, 7000, 7500, 8000, 8500], fmt: tiles, better: 'higher' },
   ],
   scatter: [
-    { key: 'damage', label: 'Damage per pellet', values: [7, 8, 9, 10, 11], fmt: (v) => `${v} x 5`, better: 'higher' },
-    { key: 'cooldown', label: 'Cooldown', values: [20, 18, 16, 14, 12], fmt: ms, better: 'lower' },
-    { key: 'windup', label: 'Wind-up', values: [3, 2, 1], fmt: ms, better: 'lower' },
+    { key: 'damage', label: 'Damage per pellet', values: [8, 9, 10, 11, 12], fmt: (v) => `${v} x 5`, better: 'higher' },
+    { key: 'cooldown', label: 'Cooldown', values: [74, 68, 62, 56, 50], fmt: ms, better: 'lower' },
+    { key: 'windup', label: 'Wind-up', values: [6, 5, 4], fmt: ms, better: 'lower' },
     { key: 'falloff', label: 'Spread', values: [15, 12, 10, 8, 6, 4], fmt: (v) => `-${v}% per tile`, better: 'lower' },
   ],
   pulse: [
-    { key: 'damage', label: 'Damage', values: [5, 6, 7], fmt: (v) => `${v}`, better: 'higher' },
-    { key: 'cooling', label: 'Cooling', values: [2, 3, 4, 5], fmt: (v) => `${v * 20} heat/s`, better: 'higher' },
-    { key: 'heatPerShot', label: 'Heat per shot', values: [10, 9, 8, 7, 6, 5], fmt: (v) => `${v}%`, better: 'lower' },
+    { key: 'damage', label: 'Damage', values: [6, 7, 8], fmt: (v) => `${v}`, better: 'higher' },
+    { key: 'cooling', label: 'Cooling', values: [1, 2, 3], fmt: (v) => `${v * 20} heat/s`, better: 'higher' },
+    { key: 'heatPerShot', label: 'Heat per shot', values: [13, 12, 11, 10, 9, 8], fmt: (v) => `${v}%`, better: 'lower' },
     { key: 'accuracy', label: 'Accuracy', values: [85, 88, 91, 94, 97, 100], fmt: (v) => `${v}%`, better: 'higher' },
   ],
 };
 
 export const GUN_INFO: Record<GunKey, { label: string; price: number; level: number; plays: string }> = {
-  blaster: { label: 'Blaster', price: 0, level: 1, plays: 'Balanced starter. Never misses within range.' },
-  scatter: { label: 'Scatter', price: 300, level: 3, plays: 'Corner ambusher. 5 pellets, deadly up close, reaches 4 tiles, hurt most by armor.' },
-  pulse: { label: 'Pulse', price: 300, level: 3, plays: 'Sustained pressure. Fast weak shots that pierce armor, and overheat after about 4 seconds.' },
+  blaster: { label: 'Blaster', price: 0, level: 1, plays: 'Balanced starter. A heavy shot every 2 seconds that never misses in range: time to duck between shots.' },
+  scatter: { label: 'Scatter', price: 300, level: 3, plays: 'Corner ambusher. A 5-pellet volley every 4 seconds, deadly up close, reaches 4 tiles, hurt most by armor.' },
+  pulse: { label: 'Pulse', price: 300, level: 3, plays: 'Sustained pressure. Steady armor-piercing shots that overheat after about 11 seconds and lock for 5.' },
 };
 
 export const MODULE_INFO: Record<Module, { label: string; price: number; about: string }> = {
   shield: { label: 'Shield', price: 250, about: 'Raise to block frontal shots for 2 s; your gun cannot fire while it is up. 15 s cooldown. Adds the Raise shield action and Shield ready condition.' },
-  repair: { label: 'Repair kit', price: 250, about: 'Once per match, restore 25% hull over 5 s. Adds the Use repair kit action and Repair kit ready condition.' },
+  repair: { label: 'Repair kit', price: 250, about: 'Once per match, restore 20% hull over 8 s. Adds the Use repair kit action and Repair kit ready condition.' },
 };
 
 // ---------- Costs, budgets, levels ----------
@@ -373,10 +373,10 @@ export const CHALLENGES: Challenge[] = [
   { key: 'rookie', name: 'Rookie Camper', level: 1, brain: 'camper', about: 'Sits at spawn and sweeps.', profile: botProfile(1, 'blaster', [], ['hull', 'turnSpeed'], ['damage']) },
   { key: 'scout', name: 'Scout', level: 2, brain: 'hunter', about: 'Fast explorer with long sight.', profile: botProfile(2, 'blaster', [], ['sensorRange', 'moveSpeed', 'fov'], ['damage']) },
   { key: 'brawler', name: 'Brawler', level: 3, brain: 'hunter', about: 'Scatter gun, closes in fast.', profile: botProfile(3, 'scatter', [], ['moveSpeed'], []) },
-  { key: 'sentinel', name: 'Sentinel', level: 4, brain: 'camper', about: 'Pulse turret with quick reactions.', profile: botProfile(4, 'pulse', ['shield'], ['reaction', 'turnSpeed', 'fov'], ['cooling']) },
+  { key: 'sentinel', name: 'Sentinel', level: 4, brain: 'camper', about: 'Pulse turret with quick reactions.', profile: botProfile(4, 'pulse', ['shield'], ['reaction', 'turnSpeed', 'fov'], ['damage', 'accuracy']) },
   { key: 'guardian', name: 'Guardian', level: 5, brain: 'guardian', about: 'Raises a shield when it sees you.', profile: botProfile(5, 'blaster', ['shield'], ['hull', 'reaction', 'armor'], ['damage', 'cooldown']) },
-  { key: 'survivor', name: 'Survivor', level: 6, brain: 'survivor', about: 'Retreats out of sight when hurt.', profile: botProfile(6, 'pulse', ['repair'], ['reaction', 'hull', 'moveSpeed'], ['damage', 'accuracy']) },
-  { key: 'ambusher', name: 'Ambusher', level: 7, brain: 'survivor', about: 'Armored Scatter brawler that backs off when hurt.', profile: botProfile(7, 'scatter', ['shield'], ['armor', 'hull', 'reaction', 'turnSpeed'], ['damage', 'falloff']) },
+  { key: 'survivor', name: 'Survivor', level: 6, brain: 'survivor', about: 'Retreats out of sight when hurt.', profile: botProfile(6, 'pulse', ['repair'], ['reaction', 'hull', 'moveSpeed'], ['accuracy']) },
+  { key: 'ambusher', name: 'Ambusher', level: 7, brain: 'skirmisher', about: 'Armored Scatter that fires a volley, ducks out of sight, and waits at the corner.', profile: botProfile(7, 'scatter', ['shield'], ['armor', 'hull', 'reaction', 'turnSpeed'], ['damage', 'falloff']) },
   { key: 'medic', name: 'Field Medic', level: 8, brain: 'medic', about: 'Hunts, then patches itself up mid-fight.', profile: botProfile(8, 'blaster', ['repair', 'shield'], ['reaction', 'sensorRange', 'hull', 'moveSpeed'], ['damage', 'cooldown', 'range']) },
   { key: 'juggernaut', name: 'Juggernaut', level: 9, brain: 'guardian', about: 'Heavy armor, shield and a Scatter.', profile: botProfile(9, 'scatter', ['shield', 'repair'], ['armor', 'hull', 'moveSpeed', 'reaction'], ['damage', 'cooldown', 'windup']) },
   { key: 'champion', name: 'Champion', level: 10, brain: 'guardian', about: 'Fast reactions, long sight, upgraded Pulse.', profile: botProfile(10, 'pulse', ['shield', 'repair'], ['reaction', 'sensorRange', 'fov', 'turnSpeed', 'hull'], ['cooling', 'heatPerShot', 'damage', 'accuracy']) },

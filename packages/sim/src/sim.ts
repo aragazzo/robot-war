@@ -3,6 +3,7 @@ import {
   BASE_STATS,
   BLASTER,
   DEFAULT_TICK_LIMIT,
+  GUN_READY_SOON,
   HIT_MEMORY_TICKS,
   REPAIR_PERCENT,
   REPAIR_TICKS,
@@ -100,7 +101,9 @@ interface Robot {
   knownVersion: number; // bumps whenever `known` changes (invalidates cached paths)
   order: readonly TilePos[]; // path tie-break order, turned 180 degrees for the far spawn
   danger: number; // rings that are burning, or will be within 5 s (Explore avoids them)
-  pathCache: { key: string; path: TilePos[] | null } | null;
+  // Cached routes, one per kind of goal (Explore can try several goals in one tick), each valid
+  // while the robot stays on the same tile and learns nothing new.
+  pathCache: Map<string, { key: string; path: TilePos[] | null }>;
   enemyPos: { x: number; y: number } | null; // where the enemy is, while Aware
   lastKnown: TilePos | null; // unvisited last known enemy tile
   lastSeenPos: { x: number; y: number } | null; // where the enemy was last seen (kept after arriving)
@@ -147,7 +150,7 @@ function makeRobot(input: MatchInput, i: 0 | 1, orderIndex: number): Robot {
     // fair on average, and two robots almost never take exactly mirrored routes.
     order: farHalf(input.map, spawn) ? rotateOrder(NEIGHBOR_ORDERS[orderIndex]) : NEIGHBOR_ORDERS[orderIndex],
     danger: 0,
-    pathCache: null,
+    pathCache: new Map(),
     enemyPos: null,
     lastKnown: null,
     lastSeenPos: null,
@@ -233,10 +236,12 @@ function findPathTo(
   goalKey: string,
   isGoal: (x: number, y: number) => boolean,
 ): TilePos[] | null {
-  const key = `${here.x},${here.y}|${r.knownVersion}|${goalKey}`;
-  if (r.pathCache && r.pathCache.key === key) return r.pathCache.path;
+  const key = `${here.x},${here.y}|${r.knownVersion}`;
+  const hit = r.pathCache.get(goalKey);
+  if (hit && hit.key === key) return hit.path;
   const path = bfsPath(r.known, map.width, map.height, here, isGoal, r.order);
-  r.pathCache = { key, path };
+  if (r.pathCache.size > 32) r.pathCache.clear(); // goals keyed by enemy tiles can pile up
+  r.pathCache.set(goalKey, { key, path });
   return path;
 }
 
@@ -273,6 +278,14 @@ function planMove(map: GameMap, r: Robot, action: Action): { x: number; y: numbe
       return { ...stay, heading: norm(r.heading + r.stats.turnSpeed) };
     case 'turnToHit':
       return { ...stay, heading: turnToward(r.heading, r.hitBearing, r.stats.turnSpeed) };
+    case 'watch': {
+      // Hold position facing where the enemy is or was last seen (else where the last hit came
+      // from), so a robot waiting in cover is already aimed when the enemy comes around the corner.
+      const at = r.enemyPos ?? r.lastSeenPos;
+      if (at) return { ...stay, heading: turnToward(r.heading, bearing(at.x - r.x, at.y - r.y), r.stats.turnSpeed) };
+      if (r.hitUntil >= 0) return { ...stay, heading: turnToward(r.heading, r.hitBearing, r.stats.turnSpeed) };
+      return stay;
+    }
     case 'fire': {
       if (!r.enemyPos) return stay;
       const b = bearing(r.enemyPos.x - r.x, r.enemyPos.y - r.y);
@@ -298,7 +311,7 @@ function planMove(map: GameMap, r: Robot, action: Action): { x: number; y: numbe
       const path =
         (r.danger && findPathTo(map, r, here, `hide:${tileOf(threat.x)},${tileOf(threat.y)}:${r.danger}`, (x, y) => ringOf(map, x, y) > r.danger && hidden(x, y))) ||
         findPathTo(map, r, here, `hide:${tileOf(threat.x)},${tileOf(threat.y)}`, hidden);
-      if (path) return drive(r, here, path);
+      if (path) return drive(r, here, path, true);
       return stay;
     }
     case 'chase': {
@@ -320,9 +333,9 @@ function planMove(map: GameMap, r: Robot, action: Action): { x: number; y: numbe
       // looked at, and an enemy can sit there unseen. Go and look.
       // The cached route stays good while its target is still unseen, so the search reruns only
       // when the robot reaches a new tile or the target gets seen on the way.
-      const cached = r.pathCache;
+      const cached = r.pathCache.get(`unseen:${r.danger}`);
       const last = cached?.path?.[cached.path.length - 1];
-      if (cached?.key.endsWith(`|unseen:${r.danger}`) && last && r.seen[last.y * map.width + last.x]) r.pathCache = null;
+      if (last && r.seen[last.y * map.width + last.x]) r.pathCache.delete(`unseen:${r.danger}`);
       const unseen = findPathTo(map, r, here, `unseen:${r.danger}`, (x, y) => {
         const i = y * map.width + x;
         return r.known[i] === KNOWN_FLOOR && !r.seen[i] && safe(x, y);
@@ -342,7 +355,12 @@ function planMove(map: GameMap, r: Robot, action: Action): { x: number; y: numbe
 }
 
 /** Tank-style driving along a tile path: face the direction of travel, then advance. */
-function drive(r: Robot, here: TilePos, path: TilePos[]): { x: number; y: number; heading: number } {
+/**
+ * Tank-style driving along a tile path: face the direction of travel, then advance. With `reverse`
+ * (Retreat only) the robot may instead back along the path at half speed, keeping its front, and
+ * its gun, toward where it came from: it picks whichever of the two takes less turning.
+ */
+function drive(r: Robot, here: TilePos, path: TilePos[], reverse = false): { x: number; y: number; heading: number } {
   const cx = centerOf(here.x);
   const cy = centerOf(here.y);
   const offX = r.x - cx;
@@ -367,12 +385,16 @@ function drive(r: Robot, here: TilePos, path: TilePos[]): { x: number; y: number
   }
 
   if (px === r.x && py === r.y) return { x: r.x, y: r.y, heading: r.heading };
-  const want = px > r.x ? 0 : px < r.x ? 180 : py > r.y ? 90 : 270;
+  const travel = px > r.x ? 0 : px < r.x ? 180 : py > r.y ? 90 : 270;
+  const back = (travel + 180) % 360;
+  const backing = reverse && Math.abs(angleDiff(r.heading, back)) < Math.abs(angleDiff(r.heading, travel));
+  const want = backing ? back : travel;
   if (r.heading !== want) {
     return { x: r.x, y: r.y, heading: turnToward(r.heading, want, r.stats.turnSpeed) };
   }
   const dist = Math.abs(px - r.x) + Math.abs(py - r.y);
-  const step = Math.min(r.stats.moveSpeed, dist);
+  const speed = backing ? Math.max(1, Math.floor(r.stats.moveSpeed / 2)) : r.stats.moveSpeed;
+  const step = Math.min(speed, dist);
   return {
     x: r.x + Math.sign(px - r.x) * step,
     y: r.y + Math.sign(py - r.y) * step,
@@ -448,7 +470,8 @@ export function runMatch(input: MatchInput): MatchOutput {
         aware: me.perception.state === 'aware',
         tookDamage: tick <= me.hitUntil,
         hasLastKnown: me.lastKnown !== null,
-        gunReady: me.gunState.phase === 'ready' || me.gunState.phase === 'windup', // the shot is still coming
+        // Ready = can fire within half a second: not overheated, and not in the long part of a cooldown.
+        gunReady: me.gunState.phase === 'ready' || me.gunState.phase === 'windup' || (me.gunState.phase === 'cooldown' && me.gunState.remaining <= GUN_READY_SOON),
         hp: me.hp,
         maxHp: me.stats.hull,
         heading: me.heading,
@@ -459,6 +482,10 @@ export function runMatch(input: MatchInput): MatchOutput {
         shieldReady: me.hasShield && tick >= me.shieldReadyAt,
         shieldUp: tick <= me.shieldUntil,
         repairReady: me.hasRepair && me.repairStart < 0,
+        exposed: (() => {
+          const at = me.enemyPos ?? me.lastSeenPos;
+          return at !== null && losClear(knownMapOf(map, me), me.x, me.y, at.x, at.y);
+        })(),
       });
       const key = `${me.decision.action}/${me.decision.branch}`;
       if (key !== me.lastDecisionKey) {

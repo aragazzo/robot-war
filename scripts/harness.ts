@@ -79,7 +79,7 @@ function makeBuild(brain: string, gun: GunKey, mods: Module[], focus: string): E
 }
 
 const builds: Entry[] = [];
-for (const brain of ['hunter', 'camper', 'survivor', 'guardian', 'medic'])
+for (const brain of ['hunter', 'camper', 'survivor', 'skirmisher', 'guardian', 'medic'])
   for (const gun of ['blaster', 'scatter', 'pulse'] as GunKey[])
     for (const mods of [[], ['shield'], ['repair'], ['shield', 'repair']] as Module[][])
       for (const focus of Object.keys(FOCUS)) {

@@ -22,7 +22,8 @@ export type SensorKind =
   | 'lostSightWithin'
   | 'timeOver'
   | 'shieldReady'
-  | 'repairReady';
+  | 'repairReady'
+  | 'exposed';
 
 export type GraphNode =
   | { id: string; type: 'priority'; children: GraphNode[] }
@@ -97,7 +98,7 @@ export const SENSORS: readonly SensorDef[] = [
   {
     kind: 'gunReady',
     label: 'gun ready',
-    help: 'The gun is not cooling down after a shot.',
+    help: 'The gun can fire within half a second: not overheated and not early in its cooldown. When it is not, that is the time to take cover.',
     test: (s) => s.gunReady,
   },
   {
@@ -121,6 +122,12 @@ export const SENSORS: readonly SensorDef[] = [
     test: (s, p) => s.tick >= p * TICKS_PER_SECOND,
   },
   {
+    kind: 'exposed',
+    label: 'in the open',
+    help: 'Nothing I know of blocks the line between me and where the enemy is or was last seen. Use it to stay in cover while the gun cools down.',
+    test: (s) => s.exposed,
+  },
+  {
     kind: 'shieldReady',
     label: 'shield ready',
     help: 'The Shield module can be raised now (not up, not cooling down).',
@@ -140,13 +147,14 @@ export const ACTIONS: readonly ActionDef[] = [
   { kind: 'fire', label: 'Fire', help: 'Stop, turn toward the enemy and shoot when aimed.' },
   { kind: 'charge', label: 'Charge', help: 'Drive toward the enemy, or to where it was last seen.' },
   { kind: 'chase', label: 'Chase', help: 'Go to where the enemy was last seen, then explore.' },
-  { kind: 'retreat', label: 'Retreat', help: "Drive to the nearest known tile out of the enemy's line of sight." },
+  { kind: 'retreat', label: 'Retreat', help: "Get to the nearest known tile out of the enemy's line of sight. Backs away at half speed when that keeps the front toward the enemy." },
   { kind: 'explore', label: 'Explore', help: 'Go to the nearest unexplored part of the maze.' },
+  { kind: 'watch', label: 'Watch', help: 'Stop and face where the enemy was last seen, ready for it to reappear.' },
   { kind: 'turnToHit', label: 'Turn to hit', help: 'Stop and turn toward where the last hit came from.' },
   { kind: 'sweep', label: 'Sweep', help: 'Stop and turn clockwise to scan.' },
   { kind: 'hold', label: 'Hold', help: 'Do nothing this tick.' },
   { kind: 'shield', label: 'Raise shield', help: 'Block shots from the front for 2 s, but the gun cannot fire while it is up. Ready again 15 s after it drops.', module: 'shield' },
-  { kind: 'repair', label: 'Use repair kit', help: 'Restore 25% of max hull over 5 s. Once per match.', module: 'repair' },
+  { kind: 'repair', label: 'Use repair kit', help: 'Restore 20% of max hull over 8 s. Once per match.', module: 'repair' },
 ];
 
 export const MODULE_LABELS: Record<Module, string> = { shield: 'Shield', repair: 'Repair kit' };
@@ -432,6 +440,19 @@ export const TEMPLATES: { key: string; name: string; description: string; make: 
         // Retreat only when it is losing: turning away from an even fight hands it over.
         when('enemyVisible', [when('myHpBelow', [unless('enemyHpBelow', [act('retreat')], 40)], 30), act('fire')]),
         when('tookDamage', [act('turnToHit')]),
+        act('explore'),
+      ]),
+    ),
+  },
+  {
+    key: 'skirmisher',
+    name: 'Skirmisher',
+    description: 'Hit and run: shoots when the gun is ready, backs into cover while it cools down, watches the corner, peeks again. Needs 12 nodes.',
+    make: template(() =>
+      root([
+        when('enemyVisible', [when('gunReady', [act('fire')])]),
+        when('exposed', [unless('gunReady', [act('retreat')])]),
+        when('lostSightWithin', [when('gunReady', [act('chase')]), act('watch')], 5),
         act('explore'),
       ]),
     ),

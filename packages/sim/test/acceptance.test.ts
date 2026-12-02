@@ -1,6 +1,7 @@
 // Acceptance tests from spec section 12.11.
 import { describe, expect, it } from 'vitest';
 import {
+  BLASTER,
   INITIAL_PERCEPTION,
   KNOWN_FLOOR,
   M1_MAP,
@@ -23,6 +24,10 @@ import {
 function match(map: GameMap, builds: [Build, Build], tickLimit?: number, shrink?: boolean): MatchInput {
   return { simVersion: SIM_VERSION, seed: 1, map, builds, tickLimit, shrink };
 }
+
+// The spec 12.7 Blaster that the M1 scenarios are written for (12 damage, 2 shots a second).
+// The game's Blaster is slower since the M5 "slower guns" change; these tests keep the spec's numbers.
+const M1_BLASTER = { ...BLASTER, damage: 12, windup: 2, cooldown: 8 };
 
 // Two robots facing each other 3 tiles apart in a corridor.
 const DUEL_MAP = parseMap(['#######', '#.....#', '#######'], [spawnAt(1, 1, 0), spawnAt(4, 1, 180)]);
@@ -47,8 +52,8 @@ describe('determinism', () => {
 describe('worked duel (spec 12.8)', () => {
   const out = runMatch(
     match(DUEL_MAP, [
-      { name: 'A', brain: duelist },
-      { name: 'B', brain: duelist, stats: { reaction: 6 } },
+      { name: 'A', brain: duelist, gun: M1_BLASTER },
+      { name: 'B', brain: duelist, stats: { reaction: 6 }, gun: M1_BLASTER },
     ]),
   );
   const ticks = (robot: number, type: string) => out.events.filter((e) => e.robot === robot && e.type === type).map((e) => e.tick);
@@ -119,7 +124,7 @@ describe('reaction time', () => {
 
 describe('match endings', () => {
   it('simultaneous kill is a draw', () => {
-    const out = runMatch(match(DUEL_MAP, [{ name: 'A', brain: duelist }, { name: 'B', brain: duelist }]));
+    const out = runMatch(match(DUEL_MAP, [{ name: 'A', brain: duelist, gun: M1_BLASTER }, { name: 'B', brain: duelist, gun: M1_BLASTER }]));
     expect(out.winner).toBe('draw');
     expect(out.reason).toBe('both-destroyed');
     expect(out.endTick).toBe(94);
@@ -154,7 +159,7 @@ describe('match endings', () => {
 
   it('timeout tiebreak prefers higher HP %', () => {
     // A lands hits, then the limit arrives before B is destroyed.
-    const out = runMatch(match(DUEL_MAP, [{ name: 'A', brain: duelist }, { name: 'B', brain: idle }], 40));
+    const out = runMatch(match(DUEL_MAP, [{ name: 'A', brain: duelist, gun: M1_BLASTER }, { name: 'B', brain: idle }], 40));
     expect(out.winner).toBe(0);
     expect(out.reason).toBe('timeout-hp');
   });

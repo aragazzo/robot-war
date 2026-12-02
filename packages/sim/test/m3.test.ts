@@ -29,25 +29,25 @@ const damages = (out: ReturnType<typeof run>, robot: number) =>
 describe('armor', () => {
   it('reduces each hit by a flat amount', () => {
     const out = run(corridor(3), [{ name: 'A', brain: duelist }, { name: 'B', brain: idle, stats: { armor: 4 } }], 60);
-    expect(damages(out, 1).every((d) => d === 8)).toBe(true);
+    expect(damages(out, 1).every((d) => d === 16)).toBe(true); // 20 - 4
   });
 
   it('never takes off more than half a hit', () => {
     const out = run(corridor(1), [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle, stats: { armor: 6 } }], 60);
-    expect(damages(out, 1)[0]).toBe(20); // 5 pellets of 7, each at least 4
+    expect(damages(out, 1)[0]).toBe(20); // 5 pellets of 8, each at least 4
   });
 });
 
 describe('Scatter', () => {
   it('lands all 5 pellets at point blank', () => {
     const out = run(corridor(1), [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle }], 60);
-    expect(damages(out, 1)[0]).toBe(35);
+    expect(damages(out, 1)[0]).toBe(40);
   });
 
   it('loses pellets at range, the same way every run of a seed', () => {
     const builds: [Build, Build] = [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle, stats: { hull: 500 } }];
-    const a = run(corridor(3), builds, 400);
-    const b = run(corridor(3), builds, 400);
+    const a = run(corridor(3), builds, 1200);
+    const b = run(corridor(3), builds, 1200);
     expect(a.stateHash).toBe(b.stateHash);
     const pellets = a.events.filter((e) => e.type === 'shot').map((e) => (e.data as { pellets: number }).pellets);
     expect(pellets.length).toBeGreaterThan(5);
@@ -66,7 +66,7 @@ describe('Pulse', () => {
     const out = run(corridor(2), [{ name: 'A', brain: duelist, gun: PULSE }, { name: 'B', brain: idle, stats: { armor: 3, hull: 500 } }], 120);
     const hits = damages(out, 1);
     expect(hits.length).toBeGreaterThan(5);
-    expect(hits.every((d) => d === 5)).toBe(true);
+    expect(hits.every((d) => d === 6)).toBe(true);
   });
 
   it('overheats under sustained fire and locks until fully cooled', () => {
@@ -103,14 +103,14 @@ describe('Shield', () => {
 });
 
 describe('Repair kit', () => {
-  it('heals 25% of max hull over 5 seconds, once', () => {
-    const shootEarly: Brain = (s) => (s.aware && s.tick < 60 ? { action: 'fire', branch: 'a' } : { action: 'hold', branch: 'b' });
+  it('heals 20% of max hull over 8 seconds, once', () => {
+    const shootEarly: Brain = (s) => (s.aware && s.tick < 100 ? { action: 'fire', branch: 'a' } : { action: 'hold', branch: 'b' });
     const medic: Brain = (s) => (s.repairReady && s.hp < 90 ? { action: 'repair', branch: 'r' } : { action: 'hold', branch: 'h' });
     const out = run(corridor(3), [{ name: 'A', brain: shootEarly }, { name: 'B', brain: medic, modules: ['repair'] }], 300);
     expect(out.events.filter((e) => e.type === 'repair').length).toBe(1);
     const dealt = damages(out, 1).reduce((a, b) => a + b, 0);
-    expect(dealt).toBe(60);
-    expect(out.finalState.robots[1].hp).toBe(100 - 60 + 25);
+    expect(dealt).toBe(60); // three Blaster hits of 20, at ticks 16, 56 and 96
+    expect(out.finalState.robots[1].hp).toBe(100 - 60 + 20);
   });
 });
 

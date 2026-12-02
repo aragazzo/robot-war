@@ -39,6 +39,7 @@ const sensors = (over: Partial<Sensors> = {}): Sensors => ({
   shieldReady: false,
   shieldUp: false,
   repairReady: false,
+  exposed: false,
   ...over,
 });
 const run = (map: GameMap, builds: [Build, Build], tickLimit?: number) =>
