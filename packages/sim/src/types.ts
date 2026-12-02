@@ -191,9 +191,9 @@ export const BLASTER: Gun = {
 
 export const SCATTER: Gun = {
   name: 'Scatter',
-  damage: 6, // per pellet
+  damage: 7, // per pellet
   windup: 3,
-  cooldown: 22, // 0.8 volleys per second
+  cooldown: 20, // about 0.87 volleys per second
   range: 4000,
   aimTolerance: 10,
   pellets: 5,

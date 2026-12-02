@@ -1,5 +1,5 @@
 export * from './types';
-export { runMatch } from './sim';
+export { runMatch, hazardRing, ringOf, armored, HAZARD_START, HAZARD_STEP, HAZARD_EVERY, HAZARD_MAX_RING } from './sim';
 export { hunter, camper, duelist, idle } from './brains';
 export * from './maps';
 export { updatePerception, INITIAL_PERCEPTION, type Perception } from './perception';

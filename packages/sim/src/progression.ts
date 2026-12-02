@@ -57,8 +57,8 @@ export const GUN_TRACKS: Record<GunKey, (Track & { key: keyof Gun })[]> = {
     { key: 'range', label: 'Range', values: [6000, 6500, 7000, 7500, 8000, 8500], fmt: tiles, better: 'higher' },
   ],
   scatter: [
-    { key: 'damage', label: 'Damage per pellet', values: [6, 7, 8, 9, 10], fmt: (v) => `${v} x 5`, better: 'higher' },
-    { key: 'cooldown', label: 'Cooldown', values: [22, 20, 18, 16, 14], fmt: ms, better: 'lower' },
+    { key: 'damage', label: 'Damage per pellet', values: [7, 8, 9, 10, 11], fmt: (v) => `${v} x 5`, better: 'higher' },
+    { key: 'cooldown', label: 'Cooldown', values: [20, 18, 16, 14, 12], fmt: ms, better: 'lower' },
     { key: 'windup', label: 'Wind-up', values: [3, 2, 1], fmt: ms, better: 'lower' },
     { key: 'falloff', label: 'Spread', values: [15, 12, 10, 8, 6, 4], fmt: (v) => `-${v}% per tile`, better: 'lower' },
   ],

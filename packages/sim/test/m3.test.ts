@@ -34,14 +34,14 @@ describe('armor', () => {
 
   it('never takes off more than half a hit', () => {
     const out = run(corridor(1), [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle, stats: { armor: 6 } }], 60);
-    expect(damages(out, 1)[0]).toBe(15); // 5 pellets of 6, each at least 3
+    expect(damages(out, 1)[0]).toBe(20); // 5 pellets of 7, each at least 4
   });
 });
 
 describe('Scatter', () => {
   it('lands all 5 pellets at point blank', () => {
     const out = run(corridor(1), [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle }], 60);
-    expect(damages(out, 1)[0]).toBe(30);
+    expect(damages(out, 1)[0]).toBe(35);
   });
 
   it('loses pellets at range, the same way every run of a seed', () => {

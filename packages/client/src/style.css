@@ -47,7 +47,7 @@ html, body {
 
 .game {
   width: 100%;
-  aspect-ratio: 1;
+  aspect-ratio: 1; /* set to the current camera's shape by main.ts */
   max-height: 72vh;
   margin: 0 auto;
   background: #0a0c10;

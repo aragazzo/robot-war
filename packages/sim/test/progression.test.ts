@@ -96,7 +96,7 @@ describe('upgrades', () => {
     p = ok(buyGun(p, 'scatter'));
     p = ok(equipGun(p, 'scatter'));
     p = ok(upgradeGun(p, 'scatter', 'damage'));
-    expect(loadoutOf(p).gun.damage).toBe(7);
+    expect(loadoutOf(p).gun.damage).toBe(8);
     expect(loadoutOf(p).gun.pellets).toBe(5);
     p = ok(buyModule(p, 'shield'));
     p = ok(buyModule(p, 'repair'));

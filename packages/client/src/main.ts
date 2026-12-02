@@ -44,7 +44,7 @@ import {
   type Stats,
   type ValidateOptions,
 } from '@rbm/sim';
-import { MatchScene, TILE_PX, buildReplay, type FogMode } from './scene';
+import { MatchScene, buildReplay, viewSize, type FogMode, type ViewMode } from './scene';
 import { GraphEditor } from './editor';
 import { Garage, loadoutSummary } from './garage';
 import { RankedScreen } from './ranked';
@@ -291,6 +291,7 @@ let show: (s: Show) => void = (s) => {
 
 function startViewer(s: MatchScene): void {
   scene = s;
+  applyMode();
   const scrub = $<HTMLInputElement>('#scrub');
   const clock = $<HTMLSpanElement>('#clock');
   const playBtn = $<HTMLButtonElement>('#play');
@@ -437,6 +438,17 @@ function bindFightControls(): void {
       scene?.setSpeed(Number(b.dataset.speed));
     });
   }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.modebtn')) {
+    b.addEventListener('click', () => {
+      viewMode = b.dataset.mode as ViewMode;
+      try {
+        localStorage.setItem(MODE_KEY, viewMode);
+      } catch {
+        // not remembered; still switches
+      }
+      applyMode();
+    });
+  }
   for (const b of document.querySelectorAll<HTMLButtonElement>('.fogbtn')) {
     b.addEventListener('click', () => {
       document.querySelectorAll('.fogbtn').forEach((x) => x.classList.remove('active'));
@@ -487,15 +499,37 @@ function bindFightControls(): void {
   });
 }
 
+// Camera: isometric by default, 2D on narrow screens where the isometric map gets small.
+const MODE_KEY = 'rbm.view.v1';
+function initialMode(): ViewMode {
+  try {
+    const v = localStorage.getItem(MODE_KEY);
+    if (v === 'iso' || v === 'top') return v;
+  } catch {
+    // storage blocked: fall through to the default
+  }
+  return window.innerWidth >= 700 ? 'iso' : 'top';
+}
+let viewMode: ViewMode = initialMode();
+
+function applyMode(): void {
+  const { width, height } = viewSize(M1_MAP, viewMode);
+  $('#game').style.aspectRatio = `${width} / ${height}`;
+  document.querySelectorAll<HTMLButtonElement>('.modebtn').forEach((b) => b.classList.toggle('active', b.dataset.mode === viewMode));
+  scene?.setMode(viewMode, M1_MAP);
+  scene?.game.scale.refresh();
+}
+
 // The Phaser game is created the first time the Fight screen is shown, so it gets a real size.
 let game: Phaser.Game | null = null;
 function ensureGame(): void {
   if (game) return;
+  const size = viewSize(M1_MAP, viewMode);
   game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
-    width: M1_MAP.width * TILE_PX,
-    height: M1_MAP.height * TILE_PX,
+    width: size.width,
+    height: size.height,
     backgroundColor: '#0a0c10',
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     scene: MatchScene,
@@ -784,6 +818,7 @@ function bindAuth(): void {
 // ---------- Start ----------
 
 buildRobotsForm();
+applyMode();
 $<HTMLSelectElement>('#practice-map').innerHTML = MAP_POOL.map((m) => `<option value="${m.key}">${esc(m.name)}</option>`).join('');
 $<HTMLSelectElement>('#b-opp').innerHTML = brainOptions('tpl:hunter', true);
 bindFightControls();

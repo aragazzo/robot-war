@@ -1,10 +1,39 @@
 // The match viewer: one Phaser scene that plays back a MatchOutput (spec 12.10).
-// Everything is drawn with Graphics, so there are no assets to load.
+// Two views of the same flat simulation grid (spec 9: isometric is a rendering choice only):
+//   - 'iso': isometric, walls as blocks, robots as small tanks, depth-sorted.
+//   - 'top': the plain 2D top-down view, clearer on small screens.
+// Everything is drawn with Graphics, so there are no assets to load. All art lives in the draw
+// functions here, so a bought tile and robot pack can replace them without touching the rest.
 import Phaser from 'phaser';
-import { TICKS_PER_SECOND, TILE, ROBOT_RADIUS, type GameMap, type Gun, type MatchOutput, type Stats } from '@rbm/sim';
+import { TICKS_PER_SECOND, TILE, ROBOT_RADIUS, hazardRing, type GameMap, type Gun, type MatchOutput, type Stats } from '@rbm/sim';
 
 export const TILE_PX = 32;
-const PX = TILE_PX / TILE; // screen pixels per sim unit
+const PX = TILE_PX / TILE; // screen pixels per sim unit (top view)
+
+// Isometric geometry, in screen pixels.
+const ISO_W = 40; // diamond width of one tile
+const ISO_H = 20; // diamond height of one tile
+const WALL_H = 18; // wall block height
+const ISO_TOP = 34; // room above the map for robots, HP bars and labels
+export type ViewMode = 'iso' | 'top';
+
+/** Canvas size for a map in a view mode. */
+export function viewSize(map: GameMap, mode: ViewMode): { width: number; height: number } {
+  if (mode === 'top') return { width: map.width * TILE_PX, height: map.height * TILE_PX };
+  return { width: ((map.width + map.height) * ISO_W) / 2 + 8, height: ((map.width + map.height) * ISO_H) / 2 + WALL_H + ISO_TOP + 6 };
+}
+
+// Iso palette: three shades per block (top, left face, right face).
+const ISO = {
+  floor: 0x232a37,
+  floorLine: 0x2d3545,
+  floorFog: 0x0b0d12,
+  wallTop: 0x6b7890,
+  wallLeft: 0x4a5468,
+  wallRight: 0x3a4255,
+  wallFog: 0x14171e,
+  burn: 0xff5a2a,
+};
 
 export const ROBOT_COLORS = [0x3fd0e0, 0xff8a3d] as const;
 const CONE_COLORS = { unaware: 0x8a93a6, reacting: 0xffd24a, aware: 0xff4d4d } as const;
@@ -78,6 +107,7 @@ export class MatchScene extends Phaser.Scene {
   private playing = false;
   private speed = 1;
   private fog: FogMode = 'off';
+  private mode: ViewMode = 'iso';
   private lastReported = -1;
   private dirty = true;
 
@@ -137,6 +167,13 @@ export class MatchScene extends Phaser.Scene {
     this.dirty = true;
   }
 
+  setMode(mode: ViewMode, map: GameMap): void {
+    this.mode = mode;
+    const { width, height } = viewSize(map, mode);
+    this.scale.setGameSize(width, height);
+    this.dirty = true;
+  }
+
   update(_time: number, delta: number): void {
     if (!this.replay) return;
     if (this.playing) {
@@ -169,6 +206,11 @@ export class MatchScene extends Phaser.Scene {
     const f1 = out.frames[Math.min(tick + 1, out.frames.length - 1)];
     const viewer = this.fog === 'off' ? -1 : this.fog;
     const viewerFrame = viewer < 0 ? null : f0.robots[viewer as 0 | 1];
+    if (this.mode === 'iso') {
+      this.drawIso(tick, frac, viewer, viewerFrame?.perception === 'aware');
+      return;
+    }
+    const burning = hazardRing(tick);
 
     // Tiles.
     for (let y = 0; y < map.height; y++) {
@@ -178,6 +220,10 @@ export class MatchScene extends Phaser.Scene {
         const color = !known ? FOG : map.tiles[idx] === 1 ? WALL : FLOOR;
         g.fillStyle(color, 1);
         g.fillRect(x * TILE_PX, y * TILE_PX, TILE_PX, TILE_PX);
+        if (known && map.tiles[idx] === 0 && burning && Math.min(x, y, map.width - 1 - x, map.height - 1 - y) <= burning) {
+          g.fillStyle(ISO.burn, 0.22);
+          g.fillRect(x * TILE_PX, y * TILE_PX, TILE_PX, TILE_PX);
+        }
         if (known && map.tiles[idx] === 0) {
           g.lineStyle(1, 0x262d3a, 1);
           g.strokeRect(x * TILE_PX + 0.5, y * TILE_PX + 0.5, TILE_PX - 1, TILE_PX - 1);
@@ -298,6 +344,213 @@ export class MatchScene extends Phaser.Scene {
       }
 
       label.setPosition(p.x, p.y + rad * 2).setVisible(true).setAlpha(dead ? 0.5 : 1);
+    }
+  }
+
+  // ---------- Isometric view ----------
+
+  /** Sim units (x, y) and a height in pixels to screen pixels. */
+  private iso(xu: number, yu: number, z = 0): { x: number; y: number } {
+    const map = this.replay!.map;
+    const tx = xu / TILE;
+    const ty = yu / TILE;
+    return { x: ((tx - ty) * ISO_W) / 2 + (map.height * ISO_W) / 2 + 4, y: ((tx + ty) * ISO_H) / 2 + ISO_TOP + WALL_H - z };
+  }
+
+  private poly(pts: { x: number; y: number }[], fill: number, alpha = 1, line?: number): void {
+    const g = this.g;
+    g.fillStyle(fill, alpha);
+    g.fillPoints(pts as Phaser.Math.Vector2[], true);
+    if (line !== undefined) {
+      g.lineStyle(1, line, 1);
+      g.strokePoints(pts as Phaser.Math.Vector2[], true);
+    }
+  }
+
+  private drawIso(tick: number, frac: number, viewer: number, viewerAware: boolean): void {
+    const r = this.replay!;
+    const { map, out } = r;
+    const g = this.g;
+    const f0 = out.frames[tick];
+    const f1 = out.frames[Math.min(tick + 1, out.frames.length - 1)];
+    const burning = hazardRing(tick);
+    const known = (idx: number) => viewer < 0 || r.firstKnown[viewer as 0 | 1][idx] <= tick;
+    const T = TILE;
+    const corners = (x: number, y: number, z: number) => [
+      this.iso(x * T, y * T, z),
+      this.iso((x + 1) * T, y * T, z),
+      this.iso((x + 1) * T, (y + 1) * T, z),
+      this.iso(x * T, (y + 1) * T, z),
+    ];
+
+    // 1. Floor (and unknown or walled ground, drawn flat).
+    for (let y = 0; y < map.height; y++)
+      for (let x = 0; x < map.width; x++) {
+        const idx = y * map.width + x;
+        const k = known(idx);
+        if (map.tiles[idx] === 1 && k) continue; // known walls are drawn as blocks below
+        this.poly(corners(x, y, 0), k ? ISO.floor : ISO.floorFog, 1, k ? ISO.floorLine : undefined);
+        if (k && burning && Math.min(x, y, map.width - 1 - x, map.height - 1 - y) <= burning) this.poly(corners(x, y, 0), ISO.burn, 0.25);
+      }
+
+    // Robot poses, interpolated between ticks.
+    const poses = [0, 1].map((i) => {
+      const a = f0.robots[i];
+      const b = f1.robots[i];
+      const dh = ((b.heading - a.heading + 540) % 360) - 180;
+      return { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac, heading: a.heading + dh * frac, hp: a.hp, perception: a.perception };
+    });
+    const visible = (i: number) => viewer < 0 || viewer === i || viewerAware;
+
+    // 2. Vision cones on the floor.
+    for (let i = 0; i < 2; i++) {
+      if (!visible(i) || poses[i].hp <= 0) continue;
+      const p = poses[i];
+      const color = CONE_COLORS[p.perception];
+      const pts = this.cone(map, p.x, p.y, p.heading, r.stats[i]).map((v) => this.iso(v.x / PX, v.y / PX, 0));
+      this.poly(pts, color, p.perception === 'unaware' ? 0.13 : 0.24);
+      g.lineStyle(1, color, 0.45);
+      g.strokePoints(pts as Phaser.Math.Vector2[], true);
+    }
+
+    // 3. Walls and robots, back to front. A robot is drawn after the walls behind it.
+    const robotsByDepth = [0, 1].filter(visible).sort((a, b) => poses[a].x + poses[a].y - (poses[b].x + poses[b].y));
+    let next = 0;
+    const drawRobotsUpTo = (depth: number) => {
+      while (next < robotsByDepth.length && (poses[robotsByDepth[next]].x + poses[robotsByDepth[next]].y) / T <= depth) {
+        this.drawIsoRobot(robotsByDepth[next], poses[robotsByDepth[next]], tick);
+        next++;
+      }
+    };
+    for (let d = 0; d <= map.width + map.height - 2; d++) {
+      drawRobotsUpTo(d + 1);
+      for (let x = Math.max(0, d - map.height + 1); x <= Math.min(d, map.width - 1); x++) {
+        const y = d - x;
+        const idx = y * map.width + x;
+        if (map.tiles[idx] !== 1 || !known(idx)) continue;
+        const top = corners(x, y, WALL_H);
+        const base = corners(x, y, 0);
+        this.poly([top[3], top[2], base[2], base[3]], ISO.wallLeft); // face toward +y
+        this.poly([top[1], top[2], base[2], base[1]], ISO.wallRight); // face toward +x
+        this.poly(top, ISO.wallTop, 1, 0x7d8aa3);
+      }
+    }
+    drawRobotsUpTo(Infinity);
+
+    // X-ray: an outline of each robot over the walls, so one standing behind a wall stays visible.
+    for (const i of robotsByDepth) {
+      const t = this.iso(poses[i].x, poses[i].y, 16);
+      g.lineStyle(1.5, ROBOT_COLORS[i], 0.55);
+      g.strokeCircle(t.x, t.y, 7);
+    }
+
+    // 4. Shots, on top so they are always readable.
+    for (const s of r.shots) {
+      const age = this.t - s.tick;
+      if (age < 0 || age > 4 || !visible(s.robot)) continue;
+      const from = out.frames[s.tick].robots[s.robot];
+      const a = this.iso(from.x, from.y, 11);
+      const b = this.iso(s.to.x, s.to.y, 9);
+      const alpha = 1 - age / 4;
+      const pellets = r.guns[s.robot].pellets;
+      for (let k = 0; k < Math.max(1, pellets); k++) {
+        const hit = pellets <= 1 ? s.hit : k < s.landed;
+        const off = pellets <= 1 ? 0 : hit ? (k - (s.landed - 1) / 2) * 2 : (k % 2 ? 1 : -1) * (6 + 3 * k);
+        g.lineStyle(hit ? 2.5 : 1, hit ? 0xffffff : ROBOT_COLORS[s.robot], alpha);
+        g.lineBetween(a.x, a.y, b.x + off, b.y + off / 2);
+      }
+    }
+
+    // 5. HP bars and labels above everything.
+    for (let i = 0; i < 2; i++) {
+      const label = this.labels[i];
+      if (!visible(i)) {
+        label.setVisible(false);
+        continue;
+      }
+      const p = poses[i];
+      const top = this.iso(p.x, p.y, 36);
+      const w = 26;
+      g.fillStyle(0x000000, 0.75);
+      g.fillRect(top.x - w / 2 - 1, top.y - 1, w + 2, 6);
+      const hpFrac = Math.max(0, p.hp) / r.stats[i].hull;
+      g.fillStyle(hpFrac > 0.5 ? 0x3ecf8e : hpFrac > 0.25 ? 0xffd24a : 0xff5d5d, 1);
+      g.fillRect(top.x - w / 2, top.y, w * hpFrac, 4);
+      const heat = f0.robots[i].heat;
+      if (heat > 0) {
+        g.fillStyle(heat >= 100 ? 0xff3b3b : 0xff9a3d, 1);
+        g.fillRect(top.x - w / 2, top.y + 5, (w * Math.min(100, heat)) / 100, 2);
+      }
+      label.setPosition(top.x - w / 2 - 8, top.y + 2).setVisible(true).setAlpha(p.hp <= 0 ? 0.5 : 1);
+    }
+  }
+
+  /** A small tank: shadow, a box hull turned to its heading, a turret and a barrel. */
+  private drawIsoRobot(i: number, p: { x: number; y: number; heading: number; hp: number }, tick: number): void {
+    const g = this.g;
+    const r = this.replay!;
+    const dead = p.hp <= 0;
+    const color = dead ? 0x555b66 : ROBOT_COLORS[i];
+    const shade = (c: number, k: number) => {
+      const rr = Math.floor(((c >> 16) & 255) * k), gg = Math.floor(((c >> 8) & 255) * k), bb = Math.floor((c & 255) * k);
+      return (rr << 16) | (gg << 8) | bb;
+    };
+    const h = Phaser.Math.DegToRad(p.heading);
+    const L = ROBOT_RADIUS * 1.5; // half length, sim units (drawn a little larger than the
+    const W = ROBOT_RADIUS * 1.15; // collision radius so it reads at phone size)
+    const at = (fwd: number, side: number, z: number) =>
+      this.iso(p.x + Math.cos(h) * fwd - Math.sin(h) * side, p.y + Math.sin(h) * fwd + Math.cos(h) * side, z);
+
+    // Shadow.
+    const c = this.iso(p.x, p.y, 0);
+    g.fillStyle(0x000000, 0.35);
+    g.fillEllipse(c.x, c.y + 1, ISO_W * 0.8, ISO_H * 0.8);
+
+    // Hull: four corners at two heights; draw the two faces turned toward the viewer, then the top.
+    const z0 = 2, z1 = 12;
+    const pts = [
+      [L, W],
+      [L, -W],
+      [-L, -W],
+      [-L, W],
+    ];
+    const lo = pts.map(([f, s]) => at(f, s, z0));
+    const hi = pts.map(([f, s]) => at(f, s, z1));
+    for (let k = 0; k < 4; k++) {
+      const n = (k + 1) % 4;
+      // A face is toward the viewer when its outward direction points down the screen.
+      const mid = { x: (lo[k].x + lo[n].x) / 2, y: (lo[k].y + lo[n].y) / 2 };
+      if (mid.y < c.y + 2) continue;
+      this.poly([hi[k], hi[n], lo[n], lo[k]], shade(color, 0.6));
+    }
+    this.poly(hi, shade(color, 0.85), 1, 0x000000);
+
+    // Turret and barrel.
+    const t = at(0, 0, 16);
+    g.fillStyle(color, 1);
+    g.fillCircle(t.x, t.y, 6);
+    g.lineStyle(1, 0x000000, 0.8);
+    g.strokeCircle(t.x, t.y, 6);
+    const muzzle = at(L * 1.45, 0, 16);
+    g.lineStyle(4, shade(color, 0.45), 1);
+    g.lineBetween(t.x, t.y, muzzle.x, muzzle.y);
+
+    // Hit flash and shield.
+    for (let k = 0; k < 3; k++) {
+      if (r.hitTicks[i].has(tick - k)) {
+        g.lineStyle(2, 0xff4d4d, 1 - k / 3);
+        g.strokeEllipse(c.x, c.y - 6, ISO_W * 0.9, ISO_H * 1.2);
+        break;
+      }
+    }
+    if (!dead && r.out.frames[tick].robots[i].shield) {
+      const blocked = [0, 1, 2].some((k) => r.blockTicks[i].has(tick - k));
+      const arc = [-45, -22, 0, 22, 45].map((dgr) => {
+        const a = h + Phaser.Math.DegToRad(dgr);
+        return this.iso(p.x + Math.cos(a) * ROBOT_RADIUS * 2, p.y + Math.sin(a) * ROBOT_RADIUS * 2, 8);
+      });
+      g.lineStyle(blocked ? 4 : 2.5, 0x7fd4ff, blocked ? 1 : 0.85);
+      g.strokePoints(arc as Phaser.Math.Vector2[], false);
     }
   }
 
