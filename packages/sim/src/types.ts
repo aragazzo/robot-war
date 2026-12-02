@@ -1,6 +1,6 @@
 // Shared types for the simulation. All numeric values are integers.
 
-export const SIM_VERSION = '0.5.0'; // bumped when match rules change; a replay only runs on the version that made it
+export const SIM_VERSION = '0.6.0'; // bumped when match rules change; a replay only runs on the version that made it
 export const TILE = 1000; // units per tile
 export const ROBOT_RADIUS = 300;
 export const TICKS_PER_SECOND = 20;

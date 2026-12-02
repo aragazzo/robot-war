@@ -29,7 +29,8 @@ import {
   KNOWN_FLOOR,
   KNOWN_WALL,
   NEIGHBORS,
-  NEIGHBORS_ROTATED,
+  NEIGHBOR_ORDERS,
+  rotateOrder,
   UNKNOWN,
   bfsPath,
   centerOf,
@@ -123,7 +124,7 @@ function farHalf(map: GameMap, p: { x: number; y: number }): boolean {
   return p.y > cy || (p.y === cy && p.x > cx);
 }
 
-function makeRobot(input: MatchInput, i: 0 | 1): Robot {
+function makeRobot(input: MatchInput, i: 0 | 1, orderIndex: number): Robot {
   const build = input.builds[i];
   const stats: Stats = { ...BASE_STATS, ...build.stats };
   const gun: Gun = { ...BLASTER, ...build.gun };
@@ -142,7 +143,9 @@ function makeRobot(input: MatchInput, i: 0 | 1): Robot {
     seen: new Uint8Array(input.map.width * input.map.height),
     revealed: [],
     knownVersion: 0,
-    order: farHalf(input.map, spawn) ? NEIGHBORS_ROTATED : NEIGHBORS,
+    // Path ties break in an order drawn from the match seed, turned 180 degrees for the far spawn:
+    // fair on average, and two robots almost never take exactly mirrored routes.
+    order: farHalf(input.map, spawn) ? rotateOrder(NEIGHBOR_ORDERS[orderIndex]) : NEIGHBOR_ORDERS[orderIndex],
     danger: 0,
     pathCache: null,
     enemyPos: null,
@@ -290,9 +293,11 @@ function planMove(map: GameMap, r: Robot, action: Action): { x: number; y: numbe
       if (!threat) return stay;
       const km = knownMapOf(map, r);
       if (!losClear(km, r.x, r.y, threat.x, threat.y)) return stay; // already hidden
-      const path = findPathTo(map, r, here, `hide:${tileOf(threat.x)},${tileOf(threat.y)}`, (x, y) =>
-        !losClear(km, centerOf(x), centerOf(y), threat.x, threat.y),
-      );
+      const hidden = (x: number, y: number) => !losClear(km, centerOf(x), centerOf(y), threat.x, threat.y);
+      // Prefer cover that is not burning (or about to); any cover if there is none.
+      const path =
+        (r.danger && findPathTo(map, r, here, `hide:${tileOf(threat.x)},${tileOf(threat.y)}:${r.danger}`, (x, y) => ringOf(map, x, y) > r.danger && hidden(x, y))) ||
+        findPathTo(map, r, here, `hide:${tileOf(threat.x)},${tileOf(threat.y)}`, hidden);
       if (path) return drive(r, here, path);
       return stay;
     }
@@ -323,10 +328,13 @@ function planMove(map: GameMap, r: Robot, action: Action): { x: number; y: numbe
         return r.known[i] === KNOWN_FLOOR && !r.seen[i] && safe(x, y);
       });
       if (unseen) return drive(r, here, unseen);
-      // Nothing left to see: get off burning ground, toward the safe core.
-      if (r.danger && !safe(here.x, here.y)) {
-        const out = findPathTo(map, r, here, `safe:${r.danger}`, safe);
-        if (out) return drive(r, here, out);
+      // Nothing left to see: go to the centre of the maze (always floor, always the last place to
+      // burn), where an enemy that has also finished exploring will come too. Sweep once there.
+      const cx = Math.floor(map.width / 2);
+      const cy = Math.floor(map.height / 2);
+      if (here.x !== cx || here.y !== cy) {
+        const toCentre = findPath(map, r, here, { x: cx, y: cy });
+        if (toCentre) return drive(r, here, toCentre);
       }
       return planMove(map, r, 'sweep'); // every reachable tile has been seen
     }
@@ -378,7 +386,9 @@ export function runMatch(input: MatchInput): MatchOutput {
   }
   const map = input.map;
   const tickLimit = input.tickLimit ?? DEFAULT_TICK_LIMIT;
-  const robots: [Robot, Robot] = [makeRobot(input, 0), makeRobot(input, 1)];
+  // A separate stream for tie-break orders, so gun accuracy rolls stay independent of it.
+  const orderRng = new Rng((input.seed ^ 0x5bd1e995) >>> 0);
+  const robots: [Robot, Robot] = [makeRobot(input, 0, orderRng.below(24)), makeRobot(input, 1, orderRng.below(24))];
   const rng = new Rng(input.seed); // used only by guns below 100% accuracy
 
   const frames: Frame[] = [];

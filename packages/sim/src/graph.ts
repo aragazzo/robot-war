@@ -384,6 +384,8 @@ const id = () => `t${++nextId}`;
 const act = (action: Action): GraphNode => ({ id: id(), type: 'action', action });
 const when = (sensor: SensorKind, children: GraphNode[], param?: number): GraphNode =>
   param === undefined ? { id: id(), type: 'sensor', sensor, children } : { id: id(), type: 'sensor', sensor, param, children };
+const unless = (sensor: SensorKind, children: GraphNode[], param?: number): GraphNode =>
+  param === undefined ? { id: id(), type: 'not', sensor, children } : { id: id(), type: 'not', sensor, param, children };
 const root = (children: GraphNode[]): BrainGraph => ({ version: 1, root: { id: id(), type: 'priority', children } });
 
 function template(make: () => BrainGraph): () => BrainGraph {
@@ -424,10 +426,11 @@ export const TEMPLATES: { key: string; name: string; description: string; make: 
   {
     key: 'survivor',
     name: 'Survivor',
-    description: 'Like Hunter, but retreats out of sight when badly hurt.',
+    description: 'Like Hunter, but retreats out of sight when badly hurt and losing. Needs level 5 and 9 nodes.',
     make: template(() =>
       root([
-        when('enemyVisible', [when('myHpBelow', [act('retreat')], 30), act('fire')]),
+        // Retreat only when it is losing: turning away from an even fight hands it over.
+        when('enemyVisible', [when('myHpBelow', [unless('enemyHpBelow', [act('retreat')], 40)], 30), act('fire')]),
         when('tookDamage', [act('turnToHit')]),
         act('explore'),
       ]),

@@ -107,6 +107,22 @@ export const NEIGHBORS: readonly TilePos[] = [
  */
 export const NEIGHBORS_ROTATED: readonly TilePos[] = [NEIGHBORS[2], NEIGHBORS[3], NEIGHBORS[0], NEIGHBORS[1]];
 
+/** All 24 orders of the four directions. */
+export const NEIGHBOR_ORDERS: readonly (readonly TilePos[])[] = (() => {
+  const out: TilePos[][] = [];
+  const pick = (rest: readonly TilePos[], acc: TilePos[]) => {
+    if (!rest.length) out.push(acc);
+    rest.forEach((d, i) => pick([...rest.slice(0, i), ...rest.slice(i + 1)], [...acc, d]));
+  };
+  pick(NEIGHBORS, []);
+  return out;
+})();
+
+/** The same order seen from the far spawn: every direction turned 180 degrees. */
+export function rotateOrder(order: readonly TilePos[]): TilePos[] {
+  return order.map((d) => ({ x: -d.x, y: -d.y }));
+}
+
 /**
  * Breadth-first search over tiles the robot knows are floor.
  * Returns the tiles to step through (excluding the start, including the goal),

@@ -45,10 +45,10 @@ const run = (map: GameMap, builds: [Build, Build], tickLimit?: number) =>
   runMatch({ simVersion: SIM_VERSION, seed: 1, map, builds, tickLimit });
 
 describe('templates', () => {
-  it('the starter templates fit the base 8-node budget, the rest are valid with a bigger Processor', () => {
+  it('the starter templates fit the base 8-node budget, the rest are valid with a bigger Processor (level 5 allows 14)', () => {
     for (const t of TEMPLATES) {
       const graph = t.make();
-      const starter = ['hunter', 'camper', 'survivor', 'empty'].includes(t.key);
+      const starter = ['hunter', 'camper', 'empty'].includes(t.key);
       expect(validateGraph(graph, starter ? 8 : 14).filter((i) => i.level === 'error'), t.name).toEqual([]);
       if (starter) expect(countNodes(graph)).toBeLessThanOrEqual(8);
     }
@@ -201,6 +201,52 @@ describe('M2 actions', () => {
     expect(out.events.some((e) => e.robot === 0 && e.type === 'lost')).toBe(true);
     const [a, b] = out.finalState.robots;
     expect(losClear(map, a.x, a.y, b.x, b.y)).toBe(false);
+  });
+
+  it('Retreat prefers cover that is not burning', () => {
+    // A on the outer ring, which burns from 2:00; the cover off that ring is the inner pocket.
+    const map = parseMap(
+      [
+        '#########',
+        '#.......#',
+        '#.#####.#',
+        '#.#...#.#',
+        '#.#.#.#.#',
+        '#.#...#.#',
+        '#.##.##.#',
+        '#.......#',
+        '#########',
+      ],
+      [spawnAt(1, 7, 0), spawnAt(5, 7, 180)],
+    );
+    // It waits until 1:55, when the outer ring is about to burn, then looks for cover.
+    const brain = compileGraph(
+      g([
+        {
+          id: 't',
+          type: 'sensor',
+          sensor: 'timeOver',
+          param: 115,
+          children: [
+            { id: 'v', type: 'sensor', sensor: 'enemyVisible', children: [{ id: 'r1', type: 'action', action: 'retreat' }] },
+            { id: 'h1', type: 'action', action: 'hold' },
+          ],
+        },
+        { id: 's', type: 'action', action: 'hold' },
+      ]),
+    );
+    const out = runMatch({
+      simVersion: SIM_VERSION,
+      seed: 1,
+      map,
+      builds: [{ name: 'A', brain, stats: { hull: 1000, fov: 180 } }, { name: 'B', brain: idle, stats: { hull: 1000 } }],
+      tickLimit: 2700,
+    });
+    // The nearest cover is one step up the burning west wall, at (1,6). Instead A drives east toward
+    // the pocket at (4,6), which is not burning, and stops as soon as it is out of sight.
+    const a = out.finalState.robots[0];
+    expect(a.x).toBeGreaterThan(3000);
+    expect(out.events.some((e) => e.robot === 0 && e.type === 'lost')).toBe(true);
   });
 
   it('Charge closes the distance and stops at the collision limit', () => {

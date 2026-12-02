@@ -101,6 +101,14 @@ interface Tally {
 const tally = () => ({ w: 0, l: 0, d: 0 });
 const perEntry = new Map<string, Tally>(builds.map((b) => [b.id, tally()]));
 const perMap = new Map<string, { a: number; b: number; d: number; ticks: number; n: number }>(MAP_POOL.map((m) => [m.key, { a: 0, b: 0, d: 0, ticks: 0, n: 0 }]));
+// Matchup tables: how dimension X of robot A does against dimension Y of robot B.
+const matchups = new Map<string, Tally>();
+const bump = (key: string, result: 'w' | 'l' | 'd') => {
+  const t = matchups.get(key) ?? tally();
+  t[result]++;
+  matchups.set(key, t);
+};
+const drawsByPair = new Map<string, number>();
 const t0 = Date.now();
 let matches = 0;
 
@@ -126,6 +134,18 @@ for (const a of builds) {
         if (out.winner === 'draw') (ta.d++, tb.d++);
         else if (out.winner === 0) (ta.w++, tb.l++);
         else (ta.l++, tb.w++);
+        const ra = out.winner === 'draw' ? 'd' : out.winner === 0 ? 'w' : 'l';
+        const rb = ra === 'w' ? 'l' : ra === 'l' ? 'w' : 'd';
+        for (const [x, y, res] of [[a, b, ra], [b, a, rb]] as const) {
+          bump(`gun:${x.gun}|gun:${y.gun}`, res);
+          bump(`gun:${x.gun}|focus:${y.focus}`, res);
+          bump(`focus:${x.focus}|focus:${y.focus}`, res);
+          bump(`brain:${x.brain}|brain:${y.brain}`, res);
+        }
+        if (out.winner === 'draw') {
+          const k = `${m.key} ${[a.brain, b.brain].sort().join('-')} ${out.reason}`;
+          drawsByPair.set(k, (drawsByPair.get(k) ?? 0) + 1);
+        }
         // Spawn advantage: did the robot at the map's first spawn win?
         const pm = perMap.get(m.key)!;
         const firstSpawnWon = out.winner === 'draw' ? null : (out.winner === 0) !== swap;
@@ -168,6 +188,8 @@ const report = {
     draws: pct(v.d / Math.max(1, v.n)),
     avgSeconds: (v.ticks / Math.max(1, v.n) / 20).toFixed(0),
   })),
+  matchups: Object.fromEntries([...matchups.entries()].map(([k, t]) => [k, { rate: rate(t), games: t.w + t.l + t.d }])),
+  topDraws: [...drawsByPair.entries()].sort((x, y) => y[1] - x[1]).slice(0, 12),
   top: ranked.slice(0, 8),
   bottom: ranked.slice(-5),
 };
@@ -175,6 +197,16 @@ const report = {
 console.log(`Level ${level}: ${builds.length} builds, ${matches} matches in ${report.seconds.toFixed(0)} s`);
 for (const [d, rows] of Object.entries(report.dims)) console.log(`${d.padEnd(6)} ${rows.map((x) => `${x.key} ${pct(x.rate)}`).join(' | ')}`);
 console.log('maps   ' + report.maps.map((m) => `${m.map}: first spawn ${m.firstSpawnWins}, draws ${m.draws}, ~${m.avgSeconds}s`).join(' | '));
+const table = (rowDim: string, colDim: string) => {
+  const rows = [...new Set([...matchups.keys()].filter((k) => k.startsWith(`${rowDim}:`) && k.includes(`|${colDim}:`)).map((k) => k.split('|')[0].split(':')[1]))];
+  const cols = [...new Set([...matchups.keys()].filter((k) => k.startsWith(`${rowDim}:`) && k.includes(`|${colDim}:`)).map((k) => k.split('|')[1].split(':')[1]))];
+  console.log(`${rowDim} vs ${colDim}`.padEnd(18) + cols.map((c) => c.padStart(10)).join(''));
+  for (const r of rows) console.log(`  ${r}`.padEnd(18) + cols.map((c) => pct(rate(matchups.get(`${rowDim}:${r}|${colDim}:${c}`) ?? tally())).padStart(10)).join(''));
+};
+table('gun', 'gun');
+table('gun', 'focus');
+table('focus', 'focus');
+console.log('draws  ' + report.topDraws.map(([k, n]) => `${k}: ${n}`).join(' | '));
 console.log('top    ' + report.top.map((x) => `${x.id} ${pct(x.rate)}`).join('\n       '));
 console.log('bottom ' + report.bottom.map((x) => `${x.id} ${pct(x.rate)}`).join('\n       '));
 // Brains are what players design, so template brains may differ in strength. What should not

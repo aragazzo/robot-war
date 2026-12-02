@@ -42,6 +42,24 @@ describe('map pool', () => {
     });
   }
 
+  it('two Hunters with equal stats always come to blows (M5 balance pass 2)', () => {
+    for (const m of MAP_POOL) {
+      for (const seed of [1, 2, 3]) {
+        const out = runMatch({ simVersion: SIM_VERSION, seed, map: m.map, builds: [{ name: 'A', brain: hunter }, { name: 'B', brain: hunter }] });
+        expect(out.events.some((e) => e.type === 'damage'), `${m.name} seed ${seed}`).toBe(true);
+      }
+    }
+  });
+
+  it('path tie-breaks are drawn from the seed, so identical builds do not always play out the same', () => {
+    const hashes = new Set(
+      [1, 2, 3, 4, 5, 6].map(
+        (seed) => runMatch({ simVersion: SIM_VERSION, seed, map: MAP_POOL[1].map, builds: [{ name: 'A', brain: hunter }, { name: 'B', brain: hunter }] }).stateHash,
+      ),
+    );
+    expect(hashes.size).toBeGreaterThan(1);
+  });
+
   it('seeds spread matches over every map and both sides', () => {
     const seen = new Set<string>();
     for (let s = 0; s < 40; s++) {
