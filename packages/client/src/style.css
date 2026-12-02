@@ -473,3 +473,26 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
 .tr-row .body { cursor: default; }
 .tr-row.never { opacity: 0.5; }
 .tr-row.on { border-color: var(--warn); background: #3a3410; box-shadow: 0 0 0 1px var(--warn) inset; }
+
+/* ---------- M5: tutorial ---------- */
+
+.tut-spot {
+  position: fixed;
+  z-index: 60;
+  border-radius: 10px;
+  pointer-events: none; /* the page underneath stays clickable */
+  box-shadow: 0 0 0 3px var(--warn), 0 0 0 9999px rgba(0, 0, 0, 0.55);
+  transition: left 0.2s, top 0.2s, width 0.2s, height 0.2s;
+}
+.tut-card {
+  position: fixed;
+  z-index: 61;
+  background: var(--panel);
+  border: 1px solid var(--warn);
+  border-radius: 12px;
+  padding: 12px 14px 14px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+}
+.tut-card h3 { margin: 4px 0 6px; font-size: 16px; }
+.tut-card p { margin: 0 0 10px; }
+.tut-head { display: flex; justify-content: space-between; align-items: center; }

@@ -1,7 +1,7 @@
 # Robot Battle Maze
 
 A 1v1 game where players design a robot's behavior and loadout, then watch it fight in a maze.
-This repo holds milestones 1 to 4: the deterministic match simulation, a 2D match viewer, the behavior graph editor, upgrades and levels, and the online layer: accounts, async ranked matches against other players' builds, ratings and replays with a graph trace.
+This repo holds milestones 1 to 5: the deterministic match simulation, the match viewer (isometric and 2D), the behavior graph editor, upgrades and levels, the online layer (accounts, async ranked matches against other players' builds, ratings, replays with a graph trace), and the closed-test pass: five mazes, the shrinking maze, a balance harness and pass, and an onboarding tour.
 
 ## Layout
 
@@ -14,13 +14,14 @@ This repo holds milestones 1 to 4: the deterministic match simulation, a 2D matc
   - `src/graph.ts` - behavior graphs (M2): node catalog, validation, node budget, compile to a brain, starter templates
   - `src/progression.ts` - upgrades and levels (M3): stat and gun tiers, costs, power budget, XP, rewards, unlocks, challenge bots
   - `src/record.ts` - match records (M4): two frozen robot snapshots + seed, run the same way on server and client
-  - `src/maps.ts` - the 21 x 21 M1 map
+  - `src/maps.ts` - the five-maze pool, map checks and metrics
   - `test/` - acceptance tests from spec section 12.11, plus unit tests
 - `packages/client` - the web client (Phaser + Vite). Build screen (graph editor) and Fight screen (match viewer).
   - `src/editor.ts` - the touch-first graph editor
   - `src/garage.ts` - the Garage: upgrades, guns, equipment, challenges
   - `src/ranked.ts` - the Ranked screen: find a match, your matches, leaderboard
   - `src/trace.ts` - the replay graph trace
+  - `src/tutorial.ts` - the first-run guided tour
   - `src/api.ts` - calls to the server
   - `src/model.ts` - edit operations on a graph (insert, move, delete, duplicate)
   - `src/store.ts` - the draft build kept in this browser
@@ -31,8 +32,9 @@ This repo holds milestones 1 to 4: the deterministic match simulation, a 2D matc
   - `src/main.ts` - page wiring: screens, playback controls, event list, stats form
 - `scripts/demo.ts` - runs Hunter vs Camper and prints the event log
 - `scripts/hashes.ts` - prints match hashes for a fixed set of bot matchups; run before and after a sim change to prove results did not move
-- `scripts/balance.ts` - `npm run balance`: each challenge bot against several typical player builds of its level
-- `scripts/gen-map.mjs` - generates a symmetric maze (`node scripts/gen-map.mjs <seed>`)
+- `scripts/harness.ts` - the balance harness (see below)
+- `scripts/balance.ts` - `npm run balance`: each challenge bot against several typical player builds of its level, on every maze
+- `scripts/maps.ts` - maze generator (`npx tsx scripts/maps.ts <maze|rooms|arena|corridors> <seed>`) and pool metrics (`... check`)
 
 ## Commands
 
@@ -110,7 +112,7 @@ The app has three screens: **Build** (the brain), **Garage** (the robot) and **F
 | | Rule |
 | --- | --- |
 | Stats | Reaction time, sensor range, field of view, move speed, turn speed, hull, armor, Processor. 6 to 10 tiers each, every tier gaining less than the last |
-| Cost | Tier *n* costs 25·n·(n+1) credits and uses *n* power (so a track at tier *n* uses 1 + 2 + … + n power) |
+| Cost | Tier *n* costs 25·n·(n+1) credits and uses *n* × weight power. Weight is 1, except hull 3 and armor 8 (M5 balance pass) |
 | Power | 9 per level. Caps the upgrades in use at once, so no robot can max everything |
 | Refunds | Any tier, keeping a 10% fee |
 | Guns | Blaster (start), Scatter and Pulse (level 3, 300 credits). Each has 3 or 4 upgrade tracks; they use power only while the gun is equipped |
@@ -119,10 +121,11 @@ The app has three screens: **Build** (the brain), **Garage** (the robot) and **F
 | Levels | 1 to 10; level *n* needs 100·n XP |
 | Rewards | Challenges only (practice pays nothing). Win: 100 + 10·L XP and 150 + 20·L credits for a level L bot. Draw 60 XP / 80 cr, loss 40 / 50. Half against bots more than 2 levels below |
 
-**Guns.** Blaster: 12 damage, 2 shots/s, never misses in range. Scatter: 5 pellets of 6, 0.8 volleys/s, 3.5 tiles,
-each pellet hits for sure within 1 tile and loses 20% per tile after. Pulse: 5 damage, about 6.7 shots/s, 90% accuracy,
-overheats after about 4 s of fire and then locks until fully cooled. Armor takes a flat amount off every hit and every
-pellet, down to 1, so it hurts Scatter and Pulse most. Accuracy rolls use the match's seeded random generator.
+**Guns.** Blaster: 12 damage, 2 shots/s, never misses in range (6 tiles). Scatter: 5 pellets of 7, about 0.87 volleys/s,
+4 tiles, each pellet hits for sure within 1 tile and loses 15% per tile after. Pulse: 5 damage, about 6.7 shots/s, 90%
+accuracy, overheats after about 4 s of fire and then locks until fully cooled. Armor takes a flat amount off every hit
+and every pellet, but never more than half of it, so it hurts Scatter and Pulse most. Accuracy rolls use the match's
+seeded random generator.
 
 **Equipment.** Shield: blocks shots arriving within 45° of the robot's heading for 2 s, and the robot's own gun cannot
 fire while it is up; ready again 15 s after it drops. Repair kit: once per match, 25% of max hull over 5 s. Each adds an
@@ -132,7 +135,53 @@ action node and a condition node; the editor greys them out until the module is 
 afford at that level. A challenge fight uses a new seed each time and a random spawn side. `npm run balance` shows
 which typical builds beat which bot: from level 3 on, no single build beats them all.
 
-Every M1 and M2 result is unchanged: a Blaster fight with no modules runs exactly as before (`scripts/hashes.ts`).
+## Closed test (M5)
+
+**Mazes.** Five 21 x 21 mazes, each one half plus its 180° rotation: Switchback (the M1 maze), Crossroads (many loops),
+Chambers (open rooms), Courtyard (open flanks round a walled core) and Long Halls (long corridors). `mapProblems` checks
+every map in the pool: walled border, rotational symmetry, all floor connected, mirrored spawns, and a floor centre tile
+(otherwise robots on mirrored routes could never see each other). Server matches pick the maze and spawn side from the seed.
+
+**Rule changes** (`SIM_VERSION` 0.5.0; replays recorded under 0.4.0 no longer play):
+
+- *Shrinking maze* (spec 3): from 2:00 the outer ring burns, then one more ring every 10 s, leaving a 7 x 7 core at 2:50.
+  Burning ground costs 2 HP per second; armor and shields do not help. Explore steers clear of rings that burn within
+  5 s and heads for the core once there is nothing left to see. Sweep and Hold stay put, so campers have to leave on
+  their own (the Camper template now does at 1:50, with "If match time over 110 s → Explore").
+- *Explore looks, not just maps*: when every tile is known, it still visits tiles that were known only from a
+  neighbour's sides and never seen, so a robot waiting in a dead end gets found.
+- *Fair spawns*: path ties break north, east, south, west for the near spawn and in the same order turned 180° for the
+  far spawn, so mirrored robots take mirrored routes. Before, the first spawn won 42-64% depending on the maze; now 50%.
+- *Armor* never takes off more than half a hit.
+
+**Balance harness** (spec 9). `npx tsx scripts/harness.ts <level> <opponents per build>` builds every brain x gun x
+equipment x stat focus at a level, with the same power to spend, plays each against random opponents on every maze from
+both spawn sides, and reports win rates by gun, brain, equipment, stat focus and maze, spawn advantage, draws, and
+loadouts far above their brain's average. It takes a few minutes; bundling it first
+(`npx esbuild scripts/harness.ts --bundle --platform=node --format=esm --outfile=harness.mjs`) makes it about twice as fast.
+
+What the first pass found and changed:
+
+| Finding | Change |
+| --- | --- |
+| Draws on 23-44% of matches, up to 44% on open mazes | Shrinking maze; explore unseen tiles. Draws now 3-12% at level 6 |
+| First spawn won 42-64% | Mirrored tie-breaks. Now 49-51% on every maze |
+| At equal power, hull alone won 93% and armor 88%; other stats 28-41% | Hull +3-4 HP a tier (max 130) at 3x power; armor max 3 at 8x power; first reaction tier saves 100 ms. Stat focuses at level 6 now 44-56% |
+| Scatter was the weakest gun (37-42%) | 7 damage per pellet, faster cooldown, 4-tile range, less spread |
+| Campers burned in their corners | Camper template leaves at 1:50 |
+
+Still open for the next pass: at level 10, where robots can afford 2 armor, defense focus wins 61% and Pulse and
+Scatter trail the Blaster; Courtyard draws 23% at level 10; the Survivor brain retreats too readily (28-30%). The
+challenge ladder (`npm run balance`) has no wall: every bot is beaten by several typical builds, and no build beats them all.
+
+**Isometric view.** Walls as shaded blocks, robots as small tanks with a turret and barrel showing their heading,
+depth-sorted, with an outline when a robot stands behind a wall; cones, fog, burning rings, shots, shields and HP bars
+are projected too. The 2D view stays as a toggle ("Camera"), the default on phones where the isometric map gets small.
+All art is drawn in code in `packages/client/src/scene.ts`, so a bought tile and robot pack can replace it there.
+
+**Onboarding tour.** New players get an 11-step tour: the brain, conditions, the Processor budget, a practice fight
+(pressing Practice themselves), the vision cones, the Trace tab, the Garage, a first challenge against the Rookie Camper,
+and Ranked. Skippable at every step; "Tour" in the account bar replays it.
 
 ## Editor controls
 
@@ -147,7 +196,8 @@ Every M1 and M2 result is unchanged: a Blaster fight with no modules runs exactl
 - Space plays and pauses. Left and right arrows step one tick (hold Shift for one second).
 - Click an event to jump to it.
 - "What A knows" / "What B knows" shows only the tiles that robot has seen, and hides the enemy unless that robot is Aware.
-- The Robots tab picks each robot's brain and loadout (your robot, a base robot, or any challenge bot's) and re-runs the match as practice.
+- The Practice tab picks each robot's brain, loadout (your robot, a base robot, or any challenge bot's) and maze, and re-runs the match as practice.
+- "Camera" switches between the isometric and 2D views.
 - The result stays hidden until the replay reaches the end. Events appear as they happen.
 - Vision cones are grey while Unaware, yellow while Reacting and red while Aware.
 
@@ -157,5 +207,5 @@ browser as `npm run demo` does in Node, which is the browser half of the determi
 ## Not built yet
 
 Live duels, friend challenges, tournaments and seasons. Mines, audio sensor, radar, stealth treads, the Rail and
-Launcher guns, and levels above 10. More mazes, the isometric art pass, the onboarding tutorial and the balance pass (M5).
-Password reset and account deletion.
+Launcher guns, and levels above 10. Custom art (a bought or drawn asset pack) and mobile packaging. Password reset and
+account deletion.

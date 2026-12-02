@@ -49,6 +49,7 @@ import { GraphEditor } from './editor';
 import { Garage, loadoutSummary } from './garage';
 import { RankedScreen } from './ranked';
 import { TracePanel } from './trace';
+import { Tutorial } from './tutorial';
 import { api, ApiError, type FightResult, type Me, type ServerBuild } from './api';
 import { loadDraft, localBuildsToImport, markImported, newBuild, saveDraft, type SavedBuild } from './store';
 
@@ -580,7 +581,7 @@ function setProfile(p: Profile): void {
 }
 
 function renderAccount(): void {
-  $('#account').innerHTML = `<span><b>${esc(account.username)}</b> · rating ${account.rating}</span> <button type="button" class="linkish small" id="logout">Sign out</button>`;
+  $('#account').innerHTML = `<span><b>${esc(account.username)}</b> · rating ${account.rating}</span> <button type="button" class="linkish small" id="tour">Tour</button> <button type="button" class="linkish small" id="logout">Sign out</button>`;
 }
 
 function bindBuild(): void {
@@ -774,7 +775,10 @@ async function enter(me: Me): Promise<void> {
   setProfile(me.profile);
   const id = /#match=([0-9a-f-]{36})/.exec(location.hash)?.[1];
   if (id) await openMatch(id);
-  else showView('build');
+  else {
+    showView('build');
+    tutorial.maybeStart(me.user.username);
+  }
 }
 
 function bindAuth(): void {
@@ -808,6 +812,10 @@ function bindAuth(): void {
     }
   });
   $('#account').addEventListener('click', async (ev) => {
+    if ((ev.target as HTMLElement).closest('#tour')) {
+      tutorial.start();
+      return;
+    }
     if (!(ev.target as HTMLElement).closest('#logout')) return;
     await api.logout().catch(() => undefined);
     location.hash = '';
@@ -825,6 +833,10 @@ bindFightControls();
 bindBuild();
 bindAuth();
 trace = new TracePanel($('#tab-trace'));
+const tutorial = new Tutorial((v) => {
+  showView(v);
+  if (v === 'fight' && !eventItems.length) runPractice();
+});
 garage = new Garage($('#view-garage'), profile, {
   async onOp(op) {
     const { profile: p } = await api.robot(op);
