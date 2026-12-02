@@ -2,7 +2,7 @@
 // builds + maze + seed"). The server runs a record to decide a ranked or challenge match; the
 // client runs the same record again to watch it, and checks it got the same stateHash.
 import { MAX_NODE_BUDGET, compileGraph, type BrainGraph } from './graph';
-import { M1_MAP } from './maps';
+import { MAP_POOL, mapByKey } from './maps';
 import type { Loadout } from './progression';
 import { runMatch } from './sim';
 import { SIM_VERSION, type GameMap, type MatchOutput } from './types';
@@ -20,16 +20,21 @@ export interface Snapshot {
 export interface MatchRecord {
   simVersion: string;
   seed: number;
-  map: 'm1';
+  map: string; // a key in MAP_POOL
   swap: boolean; // robot A starts at the second spawn
   a: Snapshot;
   b: Snapshot;
 }
 
-export const MAPS: Record<MatchRecord['map'], GameMap> = { m1: M1_MAP };
+/** The map for a seed: bit 0 of the seed picks the spawn side, the rest picks the map. */
+export function mapForSeed(seed: number): { map: string; swap: boolean } {
+  return { map: MAP_POOL[(seed >>> 1) % MAP_POOL.length].key, swap: (seed & 1) === 1 };
+}
 
 export function recordMap(r: MatchRecord): GameMap {
-  const map = MAPS[r.map];
+  const info = mapByKey(r.map);
+  if (!info) throw new Error(`Unknown map ${r.map}`);
+  const map = info.map;
   return r.swap ? { ...map, spawns: [map.spawns[1], map.spawns[0]] } : map;
 }
 
@@ -45,5 +50,5 @@ export function playRecord(r: MatchRecord): MatchOutput {
 }
 
 export function canReplay(r: MatchRecord): boolean {
-  return r.simVersion === SIM_VERSION;
+  return r.simVersion === SIM_VERSION && mapByKey(r.map) !== undefined;
 }

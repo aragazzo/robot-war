@@ -9,7 +9,9 @@ import {
   CHALLENGES,
   GUN_INFO,
   M1_MAP,
+  MAP_POOL,
   MAX_NODE_BUDGET,
+  mapByKey,
   MODULE_INFO,
   SIM_VERSION,
   TEMPLATES,
@@ -363,7 +365,9 @@ function runPractice(): void {
   }
   const seed = Math.trunc(Number(data.get('seed'))) || 0;
   // The fixed path-finding order makes the two spawns slightly different, so fights can swap them.
-  const map: GameMap = data.get('swap') ? { ...M1_MAP, spawns: [M1_MAP.spawns[1], M1_MAP.spawns[0]] } : M1_MAP;
+  const info = mapByKey(String(data.get('map'))) ?? MAP_POOL[0];
+  const base = info.map;
+  const map: GameMap = data.get('swap') ? { ...base, spawns: [base.spawns[1], base.spawns[0]] } : base;
   const t0 = performance.now();
   const out = runMatch({ simVersion: SIM_VERSION, seed, map, builds: builds as [Build, Build] });
   const took = performance.now() - t0;
@@ -375,7 +379,7 @@ function runPractice(): void {
     guns: [robots[0].loadout.gun, robots[1].loadout.gun],
     names: n,
     graphs,
-    intro: `Practice · ${esc(n[0])} vs ${esc(n[1])}.`,
+    intro: `Practice on ${esc(info.name)} · ${esc(n[0])} vs ${esc(n[1])}.`,
     final: resultLine(out, n, took),
   });
   history.replaceState(null, '', location.pathname);
@@ -401,7 +405,7 @@ function watchRecord(record: MatchRecord, stateHash: string, title: string, extr
     guns: [record.a.loadout.gun, record.b.loadout.gun],
     names,
     graphs: [record.a.graph, record.b.graph],
-    intro: `${esc(title)} · ${esc(names[0])} (L${record.a.level}) vs ${esc(names[1])} (L${record.b.level}).`,
+    intro: `${esc(title)} on ${esc(mapByKey(record.map)?.name ?? record.map)} · ${esc(names[0])} (L${record.a.level}) vs ${esc(names[1])} (L${record.b.level}).`,
     final: `${extra}${resultLine(out, names)} ${check}`,
   });
 }
@@ -778,6 +782,7 @@ function bindAuth(): void {
 // ---------- Start ----------
 
 buildRobotsForm();
+$<HTMLSelectElement>('#practice-map').innerHTML = MAP_POOL.map((m) => `<option value="${m.key}">${esc(m.name)}</option>`).join('');
 $<HTMLSelectElement>('#b-opp').innerHTML = brainOptions('tpl:hunter', true);
 bindFightControls();
 bindBuild();

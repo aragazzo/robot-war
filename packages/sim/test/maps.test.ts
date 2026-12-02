@@ -1,0 +1,50 @@
+// The map pool (spec 3 and 10, M5): every map is fair, connected and fully explorable.
+import { describe, expect, it } from 'vitest';
+import { KNOWN_FLOOR, MAP_POOL, SIM_VERSION, camper, hunter, idle, mapForSeed, mapProblems, runMatch } from '../src/index';
+
+describe('map pool', () => {
+  it('has five maps with unique keys', () => {
+    expect(MAP_POOL).toHaveLength(5);
+    expect(new Set(MAP_POOL.map((m) => m.key)).size).toBe(5);
+  });
+
+  for (const m of MAP_POOL) {
+    describe(m.name, () => {
+      it('is walled in, rotationally symmetric, connected, with mirrored spawns', () => {
+        expect(mapProblems(m.map)).toEqual([]);
+      });
+
+      it('a lone Hunter comes to know every floor tile', () => {
+        // The dummy sits inside the outer wall, where it can never be seen or reached.
+        const map = { ...m.map, spawns: [m.map.spawns[0], { x: 500, y: 500, heading: 0 }] as typeof m.map.spawns };
+        const out = runMatch({
+          simVersion: SIM_VERSION,
+          seed: 1,
+          map,
+          builds: [{ name: 'H', brain: hunter }, { name: 'I', brain: idle }],
+          tickLimit: 8000,
+        });
+        expect(out.winner).toBe('draw');
+        const known = out.finalState.robots[0].known;
+        const floor = m.map.tiles.map((t, i) => (t === 0 ? i : -1)).filter((i) => i >= 0);
+        const missing = floor.filter((i) => known[i] !== KNOWN_FLOOR);
+        expect(missing).toEqual([]);
+      });
+
+      it('simulates a full match quickly', () => {
+        const t0 = performance.now();
+        runMatch({ simVersion: SIM_VERSION, seed: 1, map: m.map, builds: [{ name: 'H', brain: hunter }, { name: 'C', brain: camper }] });
+        expect(performance.now() - t0).toBeLessThan(100);
+      });
+    });
+  }
+
+  it('seeds spread matches over every map and both sides', () => {
+    const seen = new Set<string>();
+    for (let s = 0; s < 40; s++) {
+      const { map, swap } = mapForSeed(s);
+      seen.add(`${map}:${swap}`);
+    }
+    expect(seen.size).toBe(10);
+  });
+});

@@ -17,6 +17,7 @@ import {
   equipGun,
   lockedNodes,
   loadoutOf,
+  mapForSeed,
   newProfile,
   playRecord,
   refundGun,
@@ -343,7 +344,7 @@ export async function playChallenge(db: Db, userId: string, body: { key?: unknow
     if (!c) throw new GameError('Unknown challenge.', 404);
     if (c.level > p.level + 1) throw new GameError(`Reach level ${c.level - 1} first.`, 409);
     const seed = randomSeed();
-    const record: MatchRecord = { simVersion: SIM_VERSION, seed, map: 'm1', swap: (seed & 1) === 1, a: playerSnapshot(user, p, name, graph), b: botSnapshot(c.key) };
+    const record: MatchRecord = { simVersion: SIM_VERSION, seed, ...mapForSeed(seed), a: playerSnapshot(user, p, name, graph), b: botSnapshot(c.key) };
     const out = playRecord(record);
     const paid = await payReward(q, user, p, outcomeFor(out.winner, 0), c.level, c.key);
     const row = await insertMatch(q, 'challenge', record, userId, null, out, null, paid.reward);
@@ -412,7 +413,7 @@ export async function playRanked(db: Db, userId: string, body: { name?: unknown;
     if (!pick) throw new GameError('No opponent within 3 levels yet. Try again later.', 409);
 
     const seed = randomSeed();
-    const record: MatchRecord = { simVersion: SIM_VERSION, seed, map: 'm1', swap: (seed & 1) === 1, a: mine, b: pick.snapshot };
+    const record: MatchRecord = { simVersion: SIM_VERSION, seed, ...mapForSeed(seed), a: mine, b: pick.snapshot };
     const out = playRecord(record);
     const outcome = outcomeFor(out.winner, 0);
     const score = outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0;
