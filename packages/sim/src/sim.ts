@@ -29,6 +29,7 @@ import {
   KNOWN_FLOOR,
   KNOWN_WALL,
   NEIGHBORS,
+  NEIGHBORS_ROTATED,
   UNKNOWN,
   bfsPath,
   centerOf,
@@ -45,6 +46,29 @@ interface GunState {
   phase: 'ready' | 'windup' | 'cooldown' | 'overheated';
   remaining: number;
   heat: number;
+}
+
+// ---------- Shrinking maze (spec 3) ----------
+
+export const HAZARD_START = 2400; // 2 minutes: the outer ring starts burning
+export const HAZARD_STEP = 200; // then one more ring every 10 seconds
+export const HAZARD_EVERY = 10; // burning ground takes 1 HP every 10 ticks (2 HP per second)
+export const HAZARD_MAX_RING = 6; // leaves a safe core in the middle
+
+/** How many rings are burning at this tick (0 = none). Ring 1 is the outermost floor ring. */
+export function hazardRing(tick: number): number {
+  if (tick < HAZARD_START) return 0;
+  return Math.min(HAZARD_MAX_RING, 1 + Math.floor((tick - HAZARD_START) / HAZARD_STEP));
+}
+
+/** A tile's ring: its distance from the map edge (the border wall is ring 0). */
+export function ringOf(map: GameMap, x: number, y: number): number {
+  return Math.min(x, y, map.width - 1 - x, map.height - 1 - y);
+}
+
+/** Armor takes a flat amount off each hit, but never more than half of it (and never below 1). */
+export function armored(damage: number, armor: number): number {
+  return Math.max(1, damage - armor, Math.ceil(damage / 2));
 }
 
 /** Integer square root (floor), so no floating-point math enters the simulation. */
@@ -73,6 +97,8 @@ interface Robot {
   seen: Uint8Array; // tiles whose center has been in direct view
   revealed: number[]; // tile indices learned this tick
   knownVersion: number; // bumps whenever `known` changes (invalidates cached paths)
+  order: readonly TilePos[]; // path tie-break order, turned 180 degrees for the far spawn
+  danger: number; // rings that are burning, or will be within 5 s (Explore avoids them)
   pathCache: { key: string; path: TilePos[] | null } | null;
   enemyPos: { x: number; y: number } | null; // where the enemy is, while Aware
   lastKnown: TilePos | null; // unvisited last known enemy tile
@@ -88,6 +114,13 @@ interface Robot {
   repairStart: number; // tick the repair kit was used, -1 if unused
   decision: Decision;
   lastDecisionKey: string;
+}
+
+/** Is this spawn in the far half of the map (below the centre, or on the centre row to its right)? */
+function farHalf(map: GameMap, p: { x: number; y: number }): boolean {
+  const cx = (map.width * TILE) / 2;
+  const cy = (map.height * TILE) / 2;
+  return p.y > cy || (p.y === cy && p.x > cx);
 }
 
 function makeRobot(input: MatchInput, i: 0 | 1): Robot {
@@ -109,6 +142,8 @@ function makeRobot(input: MatchInput, i: 0 | 1): Robot {
     seen: new Uint8Array(input.map.width * input.map.height),
     revealed: [],
     knownVersion: 0,
+    order: farHalf(input.map, spawn) ? NEIGHBORS_ROTATED : NEIGHBORS,
+    danger: 0,
     pathCache: null,
     enemyPos: null,
     lastKnown: null,
@@ -197,7 +232,7 @@ function findPathTo(
 ): TilePos[] | null {
   const key = `${here.x},${here.y}|${r.knownVersion}|${goalKey}`;
   if (r.pathCache && r.pathCache.key === key) return r.pathCache.path;
-  const path = bfsPath(r.known, map.width, map.height, here, isGoal);
+  const path = bfsPath(r.known, map.width, map.height, here, isGoal, r.order);
   r.pathCache = { key, path };
   return path;
 }
@@ -270,9 +305,30 @@ function planMove(map: GameMap, r: Robot, action: Action): { x: number; y: numbe
       return planMove(map, r, 'explore');
     }
     case 'explore': {
-      const path = findPath(map, r, here, null);
+      // Explore never heads for ground that is burning, or about to (the shrinking maze).
+      const safe = (x: number, y: number) => ringOf(map, x, y) > r.danger;
+      const path = r.danger
+        ? findPathTo(map, r, here, `frontier:${r.danger}`, (x, y) => safe(x, y) && isFrontier(map, r.known, x, y))
+        : findPath(map, r, here, null);
       if (path) return drive(r, here, path);
-      return planMove(map, r, 'sweep'); // whole reachable map is known
+      // Everything is known, but tiles known only from a neighbor's sides may never have been
+      // looked at, and an enemy can sit there unseen. Go and look.
+      // The cached route stays good while its target is still unseen, so the search reruns only
+      // when the robot reaches a new tile or the target gets seen on the way.
+      const cached = r.pathCache;
+      const last = cached?.path?.[cached.path.length - 1];
+      if (cached?.key.endsWith(`|unseen:${r.danger}`) && last && r.seen[last.y * map.width + last.x]) r.pathCache = null;
+      const unseen = findPathTo(map, r, here, `unseen:${r.danger}`, (x, y) => {
+        const i = y * map.width + x;
+        return r.known[i] === KNOWN_FLOOR && !r.seen[i] && safe(x, y);
+      });
+      if (unseen) return drive(r, here, unseen);
+      // Nothing left to see: get off burning ground, toward the safe core.
+      if (r.danger && !safe(here.x, here.y)) {
+        const out = findPathTo(map, r, here, `safe:${r.danger}`, safe);
+        if (out) return drive(r, here, out);
+      }
+      return planMove(map, r, 'sweep'); // every reachable tile has been seen
     }
   }
 }
@@ -402,6 +458,9 @@ export function runMatch(input: MatchInput): MatchOutput {
     }
 
     // Phase 3: Move. Both plans come from the same snapshot, then apply together.
+    // Explore steers clear of rings that burn now or within 5 seconds.
+    const danger = input.shrink === false ? 0 : hazardRing(tick + HAZARD_STEP / 2);
+    for (const r of robots) r.danger = danger;
     const plans = [planMove(map, robots[0], robots[0].decision.action), planMove(map, robots[1], robots[1].decision.action)];
     const sepX = plans[0].x - plans[1].x;
     const sepY = plans[0].y - plans[1].y;
@@ -469,7 +528,7 @@ export function runMatch(input: MatchInput): MatchOutput {
           if (gun.pellets > 1) data.pellets = landed;
           emit(tick, i, 'shot', data);
           if (blocked) emit(tick, 1 - i, 'blocked');
-          if (landed > 0) hits.push({ from: i, to: 1 - i, amount: landed * Math.max(1, gun.damage - enemy.stats.armor) });
+          if (landed > 0) hits.push({ from: i, to: 1 - i, amount: landed * armored(gun.damage, enemy.stats.armor) });
           g.phase = 'cooldown';
           g.remaining = gun.cooldown;
           if (gun.maxHeat > 0) {
@@ -504,7 +563,16 @@ export function runMatch(input: MatchInput): MatchOutput {
       emit(tick, h.to, 'damage', { amount: h.amount, hp: target.hp });
     }
 
-    // Phase 4c: Repair. The kit heals a fixed total, spread evenly over its duration.
+    // Phase 4c: The shrinking maze (spec 3). Burning ground costs HP; armor and shields do not help.
+    const ring = input.shrink === false ? 0 : hazardRing(tick);
+    if (ring > 0 && tick === HAZARD_START + (ring - 1) * HAZARD_STEP) emit(tick, -1, 'hazard', { ring });
+    if (ring > 0 && tick % HAZARD_EVERY === 0) {
+      for (const r of robots) {
+        if (r.hp > 0 && ringOf(map, tileOf(r.x), tileOf(r.y)) <= ring) r.hp = Math.max(0, r.hp - 1);
+      }
+    }
+
+    // Phase 4d: Repair. The kit heals a fixed total, spread evenly over its duration.
     for (const r of robots) {
       if (r.repairStart < 0 || r.hp <= 0) continue;
       const k = tick - r.repairStart;

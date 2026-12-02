@@ -32,9 +32,9 @@ describe('armor', () => {
     expect(damages(out, 1).every((d) => d === 8)).toBe(true);
   });
 
-  it('never reduces a pellet below 1 damage', () => {
+  it('never takes off more than half a hit', () => {
     const out = run(corridor(1), [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle, stats: { armor: 6 } }], 60);
-    expect(damages(out, 1)[0]).toBe(5); // 5 pellets at 1 damage each
+    expect(damages(out, 1)[0]).toBe(15); // 5 pellets of 6, each at least 3
   });
 });
 
@@ -56,7 +56,7 @@ describe('Scatter', () => {
   });
 
   it('cannot hit beyond its short range', () => {
-    const out = run(corridor(4), [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle }], 100);
+    const out = run(corridor(5), [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle }], 100);
     expect(damages(out, 1)).toEqual([]);
   });
 });

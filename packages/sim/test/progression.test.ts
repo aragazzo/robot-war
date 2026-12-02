@@ -59,7 +59,7 @@ describe('upgrades', () => {
     p = ok(upgradeStat(p, 'reaction')); // tier 2: 150 credits, 2 more power
     expect(p.credits).toBe(0);
     expect(powerUsed(p)).toBe(3);
-    expect(loadoutOf(p).stats.reaction).toBe(10);
+    expect(loadoutOf(p).stats.reaction).toBe(9);
     const r = upgradeStat(p, 'hull');
     expect(r.ok).toBe(false);
     p = { ...p, credits: 100000 };

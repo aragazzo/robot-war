@@ -17,6 +17,7 @@ export interface Track {
   values: number[]; // index = tier; tier 0 is the base value
   fmt(v: number): string; // player-facing units
   better: 'higher' | 'lower';
+  weight?: number; // power per tier is tier x weight (default 1): heavier for stats worth more
 }
 
 const ms = (ticks: number) => `${ticks * 50} ms`;
@@ -24,7 +25,7 @@ const tiles = (u: number) => `${(u / 1000).toFixed(1)} tiles`;
 
 /** Stat tracks (spec 5). Values are in sim units; gains shrink tier by tier. */
 export const STAT_TRACKS: Record<StatKey, Track> = {
-  reaction: { key: 'reaction', label: 'Reaction time', values: [12, 11, 10, 9, 8, 7, 6, 5, 4, 3], fmt: ms, better: 'lower' },
+  reaction: { key: 'reaction', label: 'Reaction time', values: [12, 10, 9, 8, 7, 6, 5, 4, 3], fmt: ms, better: 'lower' },
   sensorRange: {
     key: 'sensorRange',
     label: 'Sensor range',
@@ -41,8 +42,8 @@ export const STAT_TRACKS: Record<StatKey, Track> = {
     better: 'higher',
   },
   turnSpeed: { key: 'turnSpeed', label: 'Turn speed', values: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18], fmt: (v) => `${v * 20}°/s`, better: 'higher' },
-  hull: { key: 'hull', label: 'Hull', values: [100, 115, 129, 142, 154, 165, 175, 184, 191, 196, 200], fmt: (v) => `${v} HP`, better: 'higher' },
-  armor: { key: 'armor', label: 'Armor', values: [0, 1, 2, 3, 4, 5, 6], fmt: (v) => `${v} per hit`, better: 'higher' },
+  hull: { key: 'hull', label: 'Hull', values: [100, 104, 108, 112, 115, 118, 121, 124, 126, 128, 130], fmt: (v) => `${v} HP`, better: 'higher', weight: 3 },
+  armor: { key: 'armor', label: 'Armor', values: [0, 1, 2, 3], fmt: (v) => `${v} per hit`, better: 'higher', weight: 8 },
   processor: { key: 'processor', label: 'Processor', values: [8, 10, 12, 14, 17, 20, 23, 27, 31, 35, 40], fmt: (v) => `${v} nodes`, better: 'higher' },
 };
 export const STAT_KEYS = Object.keys(STAT_TRACKS) as StatKey[];
@@ -59,7 +60,7 @@ export const GUN_TRACKS: Record<GunKey, (Track & { key: keyof Gun })[]> = {
     { key: 'damage', label: 'Damage per pellet', values: [6, 7, 8, 9, 10], fmt: (v) => `${v} x 5`, better: 'higher' },
     { key: 'cooldown', label: 'Cooldown', values: [22, 20, 18, 16, 14], fmt: ms, better: 'lower' },
     { key: 'windup', label: 'Wind-up', values: [3, 2, 1], fmt: ms, better: 'lower' },
-    { key: 'falloff', label: 'Spread', values: [20, 17, 14, 11, 8, 5], fmt: (v) => `-${v}% per tile`, better: 'lower' },
+    { key: 'falloff', label: 'Spread', values: [15, 12, 10, 8, 6, 4], fmt: (v) => `-${v}% per tile`, better: 'lower' },
   ],
   pulse: [
     { key: 'damage', label: 'Damage', values: [5, 6, 7], fmt: (v) => `${v}`, better: 'higher' },
@@ -71,7 +72,7 @@ export const GUN_TRACKS: Record<GunKey, (Track & { key: keyof Gun })[]> = {
 
 export const GUN_INFO: Record<GunKey, { label: string; price: number; level: number; plays: string }> = {
   blaster: { label: 'Blaster', price: 0, level: 1, plays: 'Balanced starter. Never misses within range.' },
-  scatter: { label: 'Scatter', price: 300, level: 3, plays: 'Corner ambusher. 5 pellets, deadly up close, weak past 3 tiles, hurt most by armor.' },
+  scatter: { label: 'Scatter', price: 300, level: 3, plays: 'Corner ambusher. 5 pellets, deadly up close, reaches 4 tiles, hurt most by armor.' },
   pulse: { label: 'Pulse', price: 300, level: 3, plays: 'Sustained pressure. Fast weak shots that overheat after about 4 seconds.' },
 };
 
@@ -85,7 +86,9 @@ export const MODULE_INFO: Record<Module, { label: string; price: number; about: 
 /** Credits for one tier: each tier costs more than the last. */
 export const tierCredits = (tier: number) => 25 * tier * (tier + 1);
 /** Power a track uses at a tier: tier 1 uses 1, tier 2 uses 1 + 2, and so on. */
-export const trackPower = (tier: number) => (tier * (tier + 1)) / 2;
+export const trackPower = (tier: number, weight = 1) => (weight * tier * (tier + 1)) / 2;
+/** Power the next tier of a track adds. */
+export const tierPower = (t: Pick<Track, 'weight'>, tier: number) => tier * (t.weight ?? 1);
 /** Power budget grows with level; at level 20 it maxes about three stats (spec 5). */
 export const powerBudget = (level: number) => 9 * level;
 export const xpToNext = (level: number) => 100 * level;
@@ -134,7 +137,7 @@ export function newProfile(): Profile {
 
 export function powerUsed(p: Profile): number {
   let used = 0;
-  for (const k of STAT_KEYS) used += trackPower(p.stats[k]);
+  for (const k of STAT_KEYS) used += trackPower(p.stats[k], STAT_TRACKS[k].weight);
   for (const t of GUN_TRACKS[p.gun]) used += trackPower(p.guns[p.gun].tiers[t.key] ?? 0);
   return used;
 }
@@ -181,7 +184,7 @@ export function upgradeStat(p: Profile, key: StatKey): Result {
     const next = [5, 12, 20, 30].find((l) => nodeCap(l) >= track.values[tier]);
     return fail(`Unlocks at level ${next}`);
   }
-  const why = checkSpend(p, tierCredits(tier), tier);
+  const why = checkSpend(p, tierCredits(tier), tierPower(track, tier));
   if (why) return fail(why);
   const q = clone(p);
   q.credits -= tierCredits(tier);
@@ -350,7 +353,7 @@ function botProfile(level: number, gun: GunKey, modules: Module[], priorities: S
       if (t.stat) {
         const tier = p.stats[t.stat] + 1;
         const track = STAT_TRACKS[t.stat];
-        if (tier >= track.values.length || powerUsed(p) + tier > budget) continue;
+        if (tier >= track.values.length || powerUsed(p) + tierPower(track, tier) > budget) continue;
         if (t.stat === 'processor' && track.values[tier] > nodeCap(level)) continue;
         p.stats[t.stat] = tier;
         progressed = true;

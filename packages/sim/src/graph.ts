@@ -411,9 +411,14 @@ export const TEMPLATES: { key: string; name: string; description: string; make: 
   {
     key: 'camper',
     name: 'Camper',
-    description: 'Stays at spawn, sweeps and fires on sight.',
+    description: 'Stays at spawn, sweeps and fires on sight. Leaves before the maze starts burning.',
     make: template(() =>
-      root([when('enemyVisible', [act('fire')]), when('tookDamage', [act('turnToHit')]), act('sweep')]),
+      root([
+        when('enemyVisible', [act('fire')]),
+        when('tookDamage', [act('turnToHit')]),
+        when('timeOver', [act('explore')], 110),
+        act('sweep'),
+      ]),
     ),
   },
   {

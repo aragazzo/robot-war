@@ -219,6 +219,8 @@ function describe(e: MatchEvent, names: [string, string], graphs: (BrainGraph | 
       return '<span class="hit">uses its repair kit</span>';
     case 'overheat':
       return '<span class="dmg">gun overheats</span>';
+    case 'hazard':
+      return `<span class="dmg">the maze shrinks: ring ${d.ring} is burning (2 HP/s)</span>`;
     case 'destroyed':
       return '<span class="dmg">is destroyed</span>';
     case 'end': {

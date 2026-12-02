@@ -1,6 +1,6 @@
 // Shared types for the simulation. All numeric values are integers.
 
-export const SIM_VERSION = '0.4.0'; // bumped when match rules change; a replay only runs on the version that made it
+export const SIM_VERSION = '0.5.0'; // bumped when match rules change; a replay only runs on the version that made it
 export const TILE = 1000; // units per tile
 export const ROBOT_RADIUS = 300;
 export const TICKS_PER_SECOND = 20;
@@ -36,7 +36,7 @@ export interface Stats {
   fov: number; // degrees, centered on heading
   reaction: number; // ticks
   hull: number; // HP
-  armor: number; // flat damage reduction per hit (per pellet), never below 1 damage
+  armor: number; // flat damage reduction per hit (per pellet), at most half of it
 }
 
 export interface Gun {
@@ -96,6 +96,7 @@ export interface MatchInput {
   map: GameMap;
   builds: [Build, Build];
   tickLimit?: number; // defaults to 3600; shorter limits are for tests
+  shrink?: boolean; // the shrinking maze (default on); tests of other rules can turn it off
 }
 
 export interface RobotFrame {
@@ -134,6 +135,7 @@ export type EventType =
   | 'overheat'
   | 'shield'
   | 'repair'
+  | 'hazard'
   | 'end';
 
 export interface MatchEvent {
@@ -192,11 +194,11 @@ export const SCATTER: Gun = {
   damage: 6, // per pellet
   windup: 3,
   cooldown: 22, // 0.8 volleys per second
-  range: 3500,
+  range: 4000,
   aimTolerance: 10,
   pellets: 5,
   accuracy: 100,
-  falloff: 20, // 100% at 1 tile, 60% at 3 tiles
+  falloff: 15, // 100% at 1 tile, 70% at 3 tiles
   heatPerShot: 0,
   maxHeat: 0,
   cooling: 0,

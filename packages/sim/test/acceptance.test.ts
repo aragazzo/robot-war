@@ -20,8 +20,8 @@ import {
   type MatchInput,
 } from '../src/index';
 
-function match(map: GameMap, builds: [Build, Build], tickLimit?: number): MatchInput {
-  return { simVersion: SIM_VERSION, seed: 1, map, builds, tickLimit };
+function match(map: GameMap, builds: [Build, Build], tickLimit?: number, shrink?: boolean): MatchInput {
+  return { simVersion: SIM_VERSION, seed: 1, map, builds, tickLimit, shrink };
 }
 
 // Two robots facing each other 3 tiles apart in a corridor.
@@ -126,13 +126,30 @@ describe('match endings', () => {
     expect(out.finalState.robots.map((r) => r.hp)).toEqual([0, 0]);
   });
 
-  it('two Campers out of sight end at tick 3,600 as a draw', () => {
-    const out = runMatch(match(M1_MAP, [{ name: 'A', brain: camper }, { name: 'B', brain: camper }]));
+  it('two Campers out of sight end at tick 3,600 as a draw (M1 rules, no shrinking maze)', () => {
+    const out = runMatch(match(M1_MAP, [{ name: 'A', brain: camper }, { name: 'B', brain: camper }], undefined, false));
     expect(out.endTick).toBe(3600);
     expect(out.winner).toBe('draw');
     expect(out.reason).toBe('timeout-draw');
     expect(out.frames.length).toBe(3600);
     expect(out.events.some((e) => e.type === 'sighted')).toBe(false);
+  });
+
+  it('with the shrinking maze, two Campers in their corners burn out together: still a draw', () => {
+    const out = runMatch(match(M1_MAP, [{ name: 'A', brain: camper }, { name: 'B', brain: camper }]));
+    expect(out.winner).toBe('draw');
+    expect(out.reason).toBe('both-destroyed');
+    expect(out.endTick).toBeLessThan(3600);
+    expect(out.events.filter((e) => e.type === 'hazard').map((e) => e.tick)[0]).toBe(2400);
+    // 2 HP per second from 2:00 on: a 100 HP robot lasts 50 s.
+    expect(out.endTick).toBe(2400 + 50 * 20 - 10);
+  });
+
+  it('the shrinking maze breaks a stalemate when one robot holds the centre', () => {
+    // A sits in the safe core of Switchback (tile 10,9 is floor), B camps in its corner.
+    const map = { ...M1_MAP, spawns: [spawnAt(10, 9, 0), M1_MAP.spawns[1]] as typeof M1_MAP.spawns };
+    const out = runMatch(match(map, [{ name: 'A', brain: idle, stats: { sensorRange: 1000 } }, { name: 'B', brain: idle, stats: { sensorRange: 1000 } }]));
+    expect(out.winner).toBe(0);
   });
 
   it('timeout tiebreak prefers higher HP %', () => {
@@ -148,7 +165,7 @@ describe('exploration', () => {
     // Seal the far corner so the dummy enemy can never be found.
     const rows = M1_MAP_ROWS.map((r, y) => (y === 19 ? r.slice(0, 18) + '#' + r.slice(19) : r));
     const map = parseMap(rows, [spawnAt(1, 1, 270), spawnAt(19, 19, 90)]);
-    const out = runMatch(match(map, [{ name: 'Hunter', brain: hunter }, { name: 'Dummy', brain: idle }], 20000));
+    const out = runMatch(match(map, [{ name: 'Hunter', brain: hunter }, { name: 'Dummy', brain: idle }], 20000, false));
     expect(out.winner).toBe('draw');
 
     const known = out.finalState.robots[0].known;

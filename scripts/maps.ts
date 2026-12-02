@@ -137,6 +137,8 @@ function generate(style: string, seed: number): Grid {
   }
   // Spawn corners stay open.
   set2(f, 1, 1, 0);
+  // So does the centre (see mapProblems).
+  f[10][10] = 0;
   return f;
 }
 

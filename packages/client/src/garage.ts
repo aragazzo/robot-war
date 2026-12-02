@@ -20,6 +20,7 @@ import {
   refundStat,
   rewardFor,
   tierCredits,
+  tierPower,
   toggleModule,
   unlocksAt,
   upgradeGun,
@@ -180,7 +181,7 @@ export class Garage {
     return `<div class="up-row">
       <div class="up-name"><b>${esc(t.label)}</b> ${this.pips(tier, max)}${note ? `<span class="muted small">${esc(note)}</span>` : ''}</div>
       <div class="up-val">${esc(t.fmt(t.values[tier]))}${maxed ? ' <span class="muted">(max)</span>' : ` → <b>${esc(t.fmt(t.values[nextTier]))}</b>`}</div>
-      <div class="up-cost muted small">${maxed ? '' : `${fmt(tierCredits(nextTier))} cr${powerFree ? ` · ${nextTier} power` : ''}`}</div>
+      <div class="up-cost muted small">${maxed ? '' : `${fmt(tierCredits(nextTier))} cr${powerFree ? ` · ${tierPower(t, nextTier)} power` : ''}`}</div>
       <div class="up-btns">
         <button type="button" class="btn small" ${downAttr} ${tier === 0 ? 'disabled' : ''} aria-label="Refund one tier of ${esc(t.label)}" title="Refund (keeps a 10% fee)">−</button>
         <button type="button" class="btn small primary" ${upAttr} ${maxed ? 'disabled' : ''} aria-label="Upgrade ${esc(t.label)}">+</button>

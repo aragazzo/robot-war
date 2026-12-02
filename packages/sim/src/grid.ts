@@ -101,6 +101,13 @@ export const NEIGHBORS: readonly TilePos[] = [
 ];
 
 /**
+ * The same order turned 180 degrees (south, west, north, east), for a robot starting in the far
+ * half of the map. Maps are rotationally symmetric, so with this a mirrored robot takes the
+ * mirrored route, and neither spawn gets an edge from how path ties are broken.
+ */
+export const NEIGHBORS_ROTATED: readonly TilePos[] = [NEIGHBORS[2], NEIGHBORS[3], NEIGHBORS[0], NEIGHBORS[1]];
+
+/**
  * Breadth-first search over tiles the robot knows are floor.
  * Returns the tiles to step through (excluding the start, including the goal),
  * an empty array if the start is already a goal, or null if no goal is reachable.
@@ -111,6 +118,7 @@ export function bfsPath(
   height: number,
   start: TilePos,
   isGoal: (x: number, y: number) => boolean,
+  order: readonly TilePos[] = NEIGHBORS,
 ): TilePos[] | null {
   if (isGoal(start.x, start.y)) return [];
   const parent = new Int32Array(width * height).fill(-1);
@@ -121,7 +129,7 @@ export function bfsPath(
     const idx = queue[head];
     const cx = idx % width;
     const cy = (idx - cx) / width;
-    for (const n of NEIGHBORS) {
+    for (const n of order) {
       const nx = cx + n.x;
       const ny = cy + n.y;
       if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;

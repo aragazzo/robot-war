@@ -63,10 +63,10 @@ describe('templates', () => {
     expect(errs({ locked: new Map([['lostSightWithin', 'Unlocks at level 3']]) })).toContain('Unlocks at level 3.');
   });
 
-  it('the Camper graph plays exactly like the built-in Camper brain', () => {
+  it('the Camper graph plays exactly like the built-in Camper brain until it leaves at 1:50', () => {
     const graphCamper = compileGraph(TEMPLATES.find((t) => t.key === 'camper')!.make());
-    const a = run(M1_MAP, [{ name: 'H', brain: hunter }, { name: 'C', brain: camper }]);
-    const b = run(M1_MAP, [{ name: 'H', brain: hunter }, { name: 'C', brain: graphCamper }]);
+    const a = run(M1_MAP, [{ name: 'H', brain: hunter }, { name: 'C', brain: camper }], 2200);
+    const b = run(M1_MAP, [{ name: 'H', brain: hunter }, { name: 'C', brain: graphCamper }], 2200);
     expect(b.stateHash).toBe(a.stateHash);
     expect(b.endTick).toBe(a.endTick);
   });
