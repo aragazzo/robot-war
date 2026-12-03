@@ -19,18 +19,31 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
 
 const url = process.env.DATABASE_URL;
+const started = Date.now();
+const secs = () => `${((Date.now() - started) / 1000).toFixed(1)} s`;
+// Starting the database can take a while (the very first PGlite start creates about a thousand
+// files), so say what is happening instead of sitting silent.
+const waiting = setInterval(() => console.log(`Still starting the database (${secs()})...`), 15000);
 let db;
 if (url) {
+  console.log('Connecting to PostgreSQL...');
   db = await openPostgres(url);
-  console.log('Database: PostgreSQL');
+  console.log(`Database: PostgreSQL (${secs()})`);
 } else {
   const dir = resolve(root, process.env.DATA_DIR ?? 'data/pglite');
+  const fresh = !existsSync(resolve(dir, 'PG_VERSION'));
+  console.log(
+    fresh
+      ? `Creating the database in ${dir}. This happens once and can take a minute (longer if antivirus scans each new file)...`
+      : `Opening the database in ${dir}...`,
+  );
   mkdirSync(dir, { recursive: true });
   db = await openPglite(dir);
-  console.log(`Database: PGlite in ${dir}`);
+  console.log(`Database: PGlite in ${dir} (${secs()})`);
 }
 await migrate(db);
 await seedBots(db);
+clearInterval(waiting);
 
 const app = createApp(db, { secureCookies: process.env.SECURE_COOKIES === '1', trustProxy: process.env.TRUST_PROXY === '1' });
 
