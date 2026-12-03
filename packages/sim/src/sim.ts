@@ -311,8 +311,11 @@ function planMove(map: GameMap, r: Robot, action: Action): { x: number; y: numbe
     }
     case 'fire': {
       if (!r.enemyPos) return stay;
-      const b = bearing(r.enemyPos.x - r.x, r.enemyPos.y - r.y);
-      return { ...stay, heading: turnToward(r.heading, b, r.stats.turnSpeed) };
+      // Out of gun range (sight reaches further than most guns): close in first.
+      const ex = r.enemyPos.x - r.x;
+      const ey = r.enemyPos.y - r.y;
+      if (ex * ex + ey * ey > r.gun.range * r.gun.range) return planMove(map, r, 'charge');
+      return { ...stay, heading: turnToward(r.heading, bearing(ex, ey), r.stats.turnSpeed) };
     }
     case 'charge': {
       // Close in on the enemy: its current tile while Aware, else where it was last seen.
@@ -606,7 +609,8 @@ export function runMatch(input: MatchInput): MatchOutput {
 
       // A raised shield covers the gun too: no new shots until it drops.
       const shielded = tick <= me.shieldUntil;
-      if (g.phase === 'ready' && !shielded && me.decision.action === 'fire' && me.perception.state === 'aware' && aimed()) {
+      const inRange = dx * dx + dy * dy <= gun.range * gun.range;
+      if (g.phase === 'ready' && !shielded && inRange && me.decision.action === 'fire' && me.perception.state === 'aware' && aimed()) {
         // A cooldown that ended this tick may fire this tick; a shot resolved this tick is in cooldown.
         g.phase = 'windup';
         g.remaining = me.gun.windup;

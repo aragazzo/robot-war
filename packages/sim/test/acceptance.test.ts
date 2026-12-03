@@ -27,7 +27,7 @@ function match(map: GameMap, builds: [Build, Build], tickLimit?: number, shrink?
 
 // The spec 12.7 Blaster that the M1 scenarios are written for (12 damage, 2 shots a second).
 // The game's Blaster is slower since the M5 "slower guns" change; these tests keep the spec's numbers.
-const M1_BLASTER = { ...BLASTER, damage: 12, windup: 2, cooldown: 8 };
+const M1_BLASTER = { ...BLASTER, damage: 12, windup: 2, cooldown: 8, range: 6000, falloff: 0 };
 
 // Two robots facing each other 3 tiles apart in a corridor.
 const DUEL_MAP = parseMap(['#######', '#.....#', '#######'], [spawnAt(1, 1, 0), spawnAt(4, 1, 180)]);

@@ -13,7 +13,7 @@ const PX = TILE_PX / TILE; // screen pixels per sim unit (top view)
 // Isometric geometry, in screen pixels.
 const ISO_W = 40; // diamond width of one tile
 const ISO_H = 20; // diamond height of one tile
-const WALL_H = 18; // wall block height
+const WALL_H = 30; // tallest block (buildings); the projection leaves room for it
 const ISO_TOP = 34; // room above the map for robots, HP bars and labels
 export type ViewMode = 'iso' | 'top';
 
@@ -23,22 +23,61 @@ export function viewSize(map: GameMap, mode: ViewMode): { width: number; height:
   return { width: ((map.width + map.height) * ISO_W) / 2 + 8, height: ((map.width + map.height) * ISO_H) / 2 + WALL_H + ISO_TOP + 6 };
 }
 
-// Iso palette: three shades per block (top, left face, right face).
+// Iso palette.
 const ISO = {
   floor: 0x232a37,
   floorLine: 0x2d3545,
   floorFog: 0x0b0d12,
-  wallTop: 0x6b7890,
-  wallLeft: 0x4a5468,
-  wallRight: 0x3a4255,
-  wallFog: 0x14171e,
+  water: 0x1d4f7a,
+  waterLine: 0x2c6596,
   burn: 0xff5a2a,
 };
+
+/**
+ * What a blocked tile looks like. The simulation only knows walls and water; the art reads the
+ * shape: tiles in a solid 2 x 2 (or bigger) block are buildings, single tiles are crates, other
+ * walls are walls and fences, and the edge of the map is a low boundary wall.
+ */
+export enum Kind {
+  Floor,
+  Border,
+  Building,
+  Wall,
+  Crate,
+  Water,
+}
+
+// Per kind: height in pixels, inset (share of a tile on each side), and top / left / right shades.
+const BLOCK: Record<number, { h: number; inset: number; top: number; left: number; right: number; line: number }> = {
+  [Kind.Border]: { h: 12, inset: 0, top: 0x3c4456, left: 0x2d3443, right: 0x252b37, line: 0x4a5366 },
+  [Kind.Building]: { h: 30, inset: 0, top: 0x6f6a7e, left: 0x4f4a5e, right: 0x403c4d, line: 0x857f96 },
+  [Kind.Wall]: { h: 16, inset: 0.06, top: 0x6b7890, left: 0x4a5468, right: 0x3a4255, line: 0x7d8aa3 },
+  [Kind.Crate]: { h: 11, inset: 0.18, top: 0xa8814f, left: 0x7d5f3a, right: 0x654b2e, line: 0xc09a63 },
+};
+
+export function tileKinds(map: GameMap): Uint8Array {
+  const { width: w, height: h, tiles } = map;
+  const border = (x: number, y: number) => x === 0 || y === 0 || x === w - 1 || y === h - 1;
+  const wall = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && tiles[y * w + x] === 1 && !border(x, y);
+  const kinds = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const t = tiles[y * w + x];
+      if (t === 2) kinds[y * w + x] = Kind.Water;
+      else if (t !== 1) kinds[y * w + x] = Kind.Floor;
+      else if (border(x, y)) kinds[y * w + x] = Kind.Border;
+      else {
+        const inBlock = [[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([dx, dy]) => wall(x + dx, y + dy) && wall(x + dx + 1, y + dy) && wall(x + dx, y + dy + 1) && wall(x + dx + 1, y + dy + 1));
+        const alone = !wall(x - 1, y) && !wall(x + 1, y) && !wall(x, y - 1) && !wall(x, y + 1);
+        kinds[y * w + x] = inBlock ? Kind.Building : alone ? Kind.Crate : Kind.Wall;
+      }
+    }
+  return kinds;
+}
 
 export const ROBOT_COLORS = [0x3fd0e0, 0xff8a3d] as const;
 const CONE_COLORS = { unaware: 0x8a93a6, reacting: 0xffd24a, aware: 0xff4d4d } as const;
 const FLOOR = 0x1c222d;
-const WALL = 0x4b5569;
 const FOG = 0x07080b;
 
 export interface Shot {
@@ -59,6 +98,7 @@ export interface Replay {
   hitTicks: [Set<number>, Set<number>];
   blockTicks: [Set<number>, Set<number>];
   firstKnown: [Int32Array, Int32Array]; // tick each tile became known to each robot
+  kinds: Uint8Array; // what each tile looks like
 }
 
 export type FogMode = 'off' | 0 | 1;
@@ -94,7 +134,7 @@ export function buildReplay(
   for (const f of out.frames) {
     for (let r = 0; r < 2; r++) for (const idx of f.robots[r].revealed) firstKnown[r][idx] = Math.min(firstKnown[r][idx], f.tick);
   }
-  return { map, out, stats, guns, names, shots, hitTicks, blockTicks, firstKnown };
+  return { map, out, stats, guns, names, shots, hitTicks, blockTicks, firstKnown, kinds: tileKinds(map) };
 }
 
 export class MatchScene extends Phaser.Scene {
@@ -217,7 +257,8 @@ export class MatchScene extends Phaser.Scene {
       for (let x = 0; x < map.width; x++) {
         const idx = y * map.width + x;
         const known = viewer < 0 || r.firstKnown[viewer as 0 | 1][idx] <= tick;
-        const color = !known ? FOG : map.tiles[idx] === 1 ? WALL : FLOOR;
+        const kind = r.kinds[idx];
+        const color = !known ? FOG : kind === Kind.Floor ? FLOOR : kind === Kind.Water ? ISO.water : BLOCK[kind].top;
         g.fillStyle(color, 1);
         g.fillRect(x * TILE_PX, y * TILE_PX, TILE_PX, TILE_PX);
         if (known && map.tiles[idx] === 0 && burning && Math.min(x, y, map.width - 1 - x, map.height - 1 - y) <= burning) {
@@ -389,7 +430,8 @@ export class MatchScene extends Phaser.Scene {
         const idx = y * map.width + x;
         const k = known(idx);
         if (map.tiles[idx] === 1 && k) continue; // known walls are drawn as blocks below
-        this.poly(corners(x, y, 0), k ? ISO.floor : ISO.floorFog, 1, k ? ISO.floorLine : undefined);
+        const water = k && map.tiles[idx] === 2;
+        this.poly(corners(x, y, 0), !k ? ISO.floorFog : water ? ISO.water : ISO.floor, 1, !k ? undefined : water ? ISO.waterLine : ISO.floorLine);
         if (k && burning && Math.min(x, y, map.width - 1 - x, map.height - 1 - y) <= burning) this.poly(corners(x, y, 0), ISO.burn, 0.25);
       }
 
@@ -428,11 +470,21 @@ export class MatchScene extends Phaser.Scene {
         const y = d - x;
         const idx = y * map.width + x;
         if (map.tiles[idx] !== 1 || !known(idx)) continue;
-        const top = corners(x, y, WALL_H);
-        const base = corners(x, y, 0);
-        this.poly([top[3], top[2], base[2], base[3]], ISO.wallLeft); // face toward +y
-        this.poly([top[1], top[2], base[2], base[1]], ISO.wallRight); // face toward +x
-        this.poly(top, ISO.wallTop, 1, 0x7d8aa3);
+        const b = BLOCK[r.kinds[idx]];
+        const box = (z: number) => {
+          const i = b.inset;
+          return [
+            this.iso((x + i) * T, (y + i) * T, z),
+            this.iso((x + 1 - i) * T, (y + i) * T, z),
+            this.iso((x + 1 - i) * T, (y + 1 - i) * T, z),
+            this.iso((x + i) * T, (y + 1 - i) * T, z),
+          ];
+        };
+        const top = box(b.h);
+        const base = box(0);
+        this.poly([top[3], top[2], base[2], base[3]], b.left); // face toward +y
+        this.poly([top[1], top[2], base[2], base[1]], b.right); // face toward +x
+        this.poly(top, b.top, 1, b.line);
       }
     }
     drawRobotsUpTo(Infinity);

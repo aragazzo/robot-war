@@ -182,11 +182,11 @@ export const BLASTER: Gun = {
   damage: 20,
   windup: 4,
   cooldown: 36, // one shot every 2 seconds
-  range: 6000,
+  range: 5000,
   aimTolerance: 5,
   pellets: 1,
   accuracy: 100,
-  falloff: 0,
+  falloff: 4, // 100% at 1 tile, 84% at 5 tiles
   heatPerShot: 0,
   maxHeat: 0,
   cooling: 0,
@@ -196,12 +196,12 @@ export const SCATTER: Gun = {
   name: 'Scatter',
   damage: 8, // per pellet
   windup: 6,
-  cooldown: 74, // one volley every 4 seconds
+  cooldown: 66, // one volley every 3.6 seconds
   range: 4000,
   aimTolerance: 10,
   pellets: 5,
   accuracy: 100,
-  falloff: 15, // 100% at 1 tile, 70% at 3 tiles
+  falloff: 12, // 100% at 1 tile, 76% at 3 tiles
   heatPerShot: 0,
   maxHeat: 0,
   cooling: 0,
@@ -211,7 +211,7 @@ export const PULSE: Gun = {
   name: 'Pulse',
   damage: 6,
   windup: 2,
-  cooldown: 7, // about 2.2 shots per second
+  cooldown: 8, // 2 shots per second
   range: 5000,
   aimTolerance: 5,
   pellets: 1,
@@ -219,7 +219,7 @@ export const PULSE: Gun = {
   falloff: 3,
   heatPerShot: 13,
   maxHeat: 100,
-  cooling: 1, // overheats after about 11 seconds of fire, then locks for 5 seconds
+  cooling: 1, // overheats after about 16 seconds of fire, then locks for 5 seconds
   pierce: 99, // armor-piercing: armor does not reduce its hits
 };
 

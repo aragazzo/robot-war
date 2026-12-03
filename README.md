@@ -1,7 +1,7 @@
 # Robot Battle Maze
 
 A 1v1 game where players design a robot's behavior and loadout, then watch it fight in a maze.
-This repo holds milestones 1 to 5: the deterministic match simulation, the match viewer (isometric and 2D), the behavior graph editor, upgrades and levels, the online layer (accounts, async ranked matches against other players' builds, ratings, replays with a graph trace), and the closed-test pass: five mazes, the shrinking maze, a balance harness and pass, and an onboarding tour.
+This repo holds milestones 1 to 5: the deterministic match simulation, the match viewer (isometric and 2D), the behavior graph editor, upgrades and levels, the online layer (accounts, async ranked matches against other players' builds, ratings, replays with a graph trace), and the closed-test pass: five battle maps, the shrinking maze, a balance harness and passes, and an onboarding tour.
 
 ## Layout
 
@@ -14,7 +14,7 @@ This repo holds milestones 1 to 5: the deterministic match simulation, the match
   - `src/graph.ts` - behavior graphs (M2): node catalog, validation, node budget, compile to a brain, starter templates
   - `src/progression.ts` - upgrades and levels (M3): stat and gun tiers, costs, power budget, XP, rewards, unlocks, challenge bots
   - `src/record.ts` - match records (M4): two frozen robot snapshots + seed, run the same way on server and client
-  - `src/maps.ts` - the five-maze pool, map checks and metrics
+  - `src/maps.ts` - the five battle maps, map checks and metrics (and the M1 maze the spec tests use)
   - `test/` - acceptance tests from spec section 12.11, plus unit tests
 - `packages/client` - the web client (Phaser + Vite). Build screen (graph editor) and Fight screen (match viewer).
   - `src/editor.ts` - the touch-first graph editor
@@ -35,7 +35,7 @@ This repo holds milestones 1 to 5: the deterministic match simulation, the match
 - `scripts/harness.ts` - the balance harness (see below)
 - `scripts/strategy.ts` - fight length, comebacks, and whether a hit-and-run brain beats a plain Hunter, per gun
 - `scripts/balance.ts` - `npm run balance`: each challenge bot against several typical player builds of its level, on every maze
-- `scripts/maps.ts` - maze generator (`npx tsx scripts/maps.ts <maze|rooms|arena|corridors> <seed>`) and pool metrics (`... check`)
+- `scripts/battlemaps.ts` - the battle map designs, built from features; prints each map with its checks, metrics and cover (`rows` prints them for `maps.ts`)
 
 ## Commands
 
@@ -122,10 +122,11 @@ The app has three screens: **Build** (the brain), **Garage** (the robot) and **F
 | Levels | 1 to 10; level *n* needs 100·n XP |
 | Rewards | Challenges only (practice pays nothing). Win: 100 + 10·L XP and 150 + 20·L credits for a level L bot. Draw 60 XP / 80 cr, loss 40 / 50. Half against bots more than 2 levels below |
 
-**Guns** (slowed down after M5, see "Slower guns and tactics"). Blaster: 20 damage every 2 s (0.2 s wind-up), never
-misses in range (6 tiles). Scatter: a volley of 5 pellets of 8 every 4 s (0.3 s wind-up), 4 tiles, each pellet hits for
-sure within 1 tile and loses 15% per tile after. Pulse: 6 damage about 2.2 times a second, 85% accuracy,
-armor-piercing; overheats after about 11 s of fire and then locks for 5 s. Armor takes a flat amount off every hit and
+**Guns** (slowed down after M5, see "Slower guns and tactics", and retuned for the open battle maps). Blaster: 20 damage
+every 2 s (0.2 s wind-up), 5 tiles, sure to hit within 1 tile and 4% less likely per tile after. Scatter: a volley of
+5 pellets of 8 every 3.6 s (0.3 s wind-up), 4 tiles, each pellet sure to hit within 1 tile and 12% less likely per
+tile after. Pulse: 6 damage twice a second, 85% accuracy, armor-piercing; overheats after about 16 s of fire and then
+locks for 5 s. Armor takes a flat amount off every hit and
 every pellet, but never more than half of it, so it hurts the Scatter most and the Pulse not at all. Accuracy rolls use
 the match's seeded random generator.
 
@@ -139,10 +140,11 @@ which typical builds beat which bot: from level 3 on, no single build beats them
 
 ## Closed test (M5)
 
-**Mazes.** Five 21 x 21 mazes, each one half plus its 180° rotation: Switchback (the M1 maze), Crossroads (many loops),
-Chambers (open rooms), Courtyard (open flanks round a walled core) and Long Halls (long corridors). `mapProblems` checks
-every map in the pool: walled border, rotational symmetry, all floor connected, mirrored spawns, and a floor centre tile
-(otherwise robots on mirrored routes could never see each other). Server matches pick the maze and spawn side from the seed.
+**Mazes.** M5 shipped five 21 x 21 mazes (Switchback, the M1 maze, plus Crossroads, Chambers, Courtyard and Long Halls).
+They were replaced afterwards by battle maps; see "Battle maps" below. The balance notes in this section were measured
+on the mazes. `mapProblems` checks every map in the pool: walled border, rotational symmetry, all floor connected,
+mirrored spawns, and a floor centre tile (otherwise robots on mirrored routes could never see each other). Server
+matches pick the map and spawn side from the seed.
 
 **Rule changes** (first balance pass, `SIM_VERSION` 0.5.0):
 
@@ -254,6 +256,48 @@ others. Full matches still simulate in 3-17 ms bundled.
 Still open: some specific combinations reach 70-78% at a level (for example Scatter Skirmisher with a repair kit, or a
 Camper with a Blaster and a shield); defense is the weakest stat focus at level 6 (42%) and the strongest at level 10
 (58%); the Survivor brain trails (45-46%).
+
+### Battle maps
+
+The mazes made every match "follow the corridor until you bump into the enemy". The pool is now five 25 x 25 battle
+maps built from features with `scripts/battlemaps.ts`: buildings with doorways, solid blocks, walls and fences,
+crates, and water. Each is still one half plus its 180-degree twin and passes the same checks.
+
+| Map | Character |
+| --- | --- |
+| Depot | Two warehouses, container rows and a crate-strewn yard in the middle |
+| Crossing | A river splits the map: shoot across it, cross only by three bridges, with cover at the bridge heads |
+| Ruins | Broken buildings with walls missing: lots of half-cover, few long sight lines |
+| Plaza | An open square ringed by buildings, with alleys round the back |
+| Outskirts | Fields with fences, clumps of trees and a farmhouse: long views, scattered cover |
+
+New and changed rules (`SIM_VERSION` 0.8.0):
+
+- *Water* (`~` in map text) blocks movement but not sight or shots.
+- *Map size per map*: spawns sit in opposite corners of any size, and the shrinking maze burns from 2:00 to 2:50
+  leaving a 7 x 7 core, so a 25 x 25 map has 8 rings.
+- *Sensor range 7 tiles* at base (was 5; upgrades reach 10). On open maps robots wandered for a median 68 s before
+  first contact; now 43 s. Robots now see each other before they are in gun range.
+- *Fire closes in* when the target is out of range, and only pulls the trigger in range. With sight longer than guns,
+  two robots used to stand and fire out-of-range shots at each other until the time ran out.
+- *Guns retuned for open ground*: on the open maps the Blaster's range and perfect aim won 62-64%. It now reaches 5
+  tiles and loses a little accuracy with distance; the Scatter is tighter and reloads faster; the Pulse fires 2 a second.
+
+Map art: the isometric and 2D views draw tiles by shape: solid blocks as tall buildings, wall lines as walls and fences,
+single tiles as crates, water as water, the map edge as a low boundary. In the simulation every wall tile is the same.
+
+| | Mazes (last pass) | Battle maps |
+| --- | --- | --- |
+| Draws | 1-4% | 1-2% |
+| Match length (average) | 70-110 s | 60-90 s |
+| Comebacks, plain Hunter vs Hunter with Blasters | 0% | 40% |
+| Guns, level 6 / level 10 | 47-52% / 48-52% | 48-52% / 46-53% |
+| First spawn wins | 48-51% | 49-52% |
+
+Still open: the Medic brain (repair kit used below half hull) is the strongest template at 58-63%; on open maps the
+Skirmisher's hit-and-run works with the Scatter and Pulse (44-53% against a Hunter) but not the Blaster (28%); defense is
+the weakest stat focus at level 6 (42%) and the strongest at level 10 (57%). Clumps of trees are drawn as small
+buildings, since the art reads shapes and both are 2 x 2 blocks.
 
 ### Isometric view and tour
 

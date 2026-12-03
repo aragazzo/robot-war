@@ -54,13 +54,13 @@ export const GUN_TRACKS: Record<GunKey, (Track & { key: keyof Gun })[]> = {
     { key: 'damage', label: 'Damage', values: [20, 21, 22, 23, 24, 25], fmt: (v) => `${v}`, better: 'higher' },
     { key: 'cooldown', label: 'Cooldown', values: [36, 33, 30, 27], fmt: ms, better: 'lower' },
     { key: 'windup', label: 'Wind-up', values: [4, 3, 2], fmt: ms, better: 'lower' },
-    { key: 'range', label: 'Range', values: [6000, 6500, 7000, 7500, 8000, 8500], fmt: tiles, better: 'higher' },
+    { key: 'range', label: 'Range', values: [5000, 5500, 6000, 6500, 7000, 7500], fmt: tiles, better: 'higher' },
   ],
   scatter: [
     { key: 'damage', label: 'Damage per pellet', values: [8, 9, 10, 11, 12], fmt: (v) => `${v} x 5`, better: 'higher' },
-    { key: 'cooldown', label: 'Cooldown', values: [74, 68, 62, 56, 50], fmt: ms, better: 'lower' },
+    { key: 'cooldown', label: 'Cooldown', values: [66, 60, 54, 48, 42], fmt: ms, better: 'lower' },
     { key: 'windup', label: 'Wind-up', values: [6, 5, 4], fmt: ms, better: 'lower' },
-    { key: 'falloff', label: 'Spread', values: [15, 12, 10, 8, 6, 4], fmt: (v) => `-${v}% per tile`, better: 'lower' },
+    { key: 'falloff', label: 'Spread', values: [12, 10, 8, 6, 4, 2], fmt: (v) => `-${v}% per tile`, better: 'lower' },
   ],
   pulse: [
     { key: 'damage', label: 'Damage', values: [6, 7, 8], fmt: (v) => `${v}`, better: 'higher' },
@@ -71,9 +71,9 @@ export const GUN_TRACKS: Record<GunKey, (Track & { key: keyof Gun })[]> = {
 };
 
 export const GUN_INFO: Record<GunKey, { label: string; price: number; level: number; plays: string }> = {
-  blaster: { label: 'Blaster', price: 0, level: 1, plays: 'Balanced starter. A heavy shot every 2 seconds that never misses in range: time to duck between shots.' },
-  scatter: { label: 'Scatter', price: 300, level: 3, plays: 'Corner ambusher. A 5-pellet volley every 4 seconds, deadly up close, reaches 4 tiles, hurt most by armor.' },
-  pulse: { label: 'Pulse', price: 300, level: 3, plays: 'Sustained pressure. Steady armor-piercing shots that overheat after about 11 seconds and lock for 5.' },
+  blaster: { label: 'Blaster', price: 0, level: 1, plays: 'Balanced starter. A heavy shot every 2 seconds, 5 tiles, a little less accurate with distance: time to duck between shots.' },
+  scatter: { label: 'Scatter', price: 300, level: 3, plays: 'Corner ambusher. A 5-pellet volley every 3.6 seconds, deadly up close, reaches 4 tiles, hurt most by armor.' },
+  pulse: { label: 'Pulse', price: 300, level: 3, plays: 'Sustained pressure. Steady armor-piercing shots, 2 a second, that overheat after about 16 seconds and lock for 5.' },
 };
 
 export const MODULE_INFO: Record<Module, { label: string; price: number; about: string }> = {
@@ -371,7 +371,7 @@ function botProfile(level: number, gun: GunKey, modules: Module[], priorities: S
 
 export const CHALLENGES: Challenge[] = [
   { key: 'rookie', name: 'Rookie Camper', level: 1, brain: 'camper', about: 'Sits at spawn and sweeps.', profile: botProfile(1, 'blaster', [], ['hull', 'turnSpeed'], ['damage']) },
-  { key: 'scout', name: 'Scout', level: 2, brain: 'hunter', about: 'Fast explorer with long sight.', profile: botProfile(2, 'blaster', [], ['sensorRange', 'moveSpeed', 'fov'], ['damage']) },
+  { key: 'scout', name: 'Scout', level: 2, brain: 'hunter', about: 'Fast explorer with long sight.', profile: botProfile(2, 'blaster', [], ['fov', 'moveSpeed'], ['damage']) },
   { key: 'brawler', name: 'Brawler', level: 3, brain: 'hunter', about: 'Scatter gun, closes in fast.', profile: botProfile(3, 'scatter', [], ['moveSpeed'], []) },
   { key: 'sentinel', name: 'Sentinel', level: 4, brain: 'camper', about: 'Pulse turret with quick reactions.', profile: botProfile(4, 'pulse', ['shield'], ['reaction', 'turnSpeed', 'fov'], ['damage', 'accuracy']) },
   { key: 'guardian', name: 'Guardian', level: 5, brain: 'guardian', about: 'Raises a shield when it sees you.', profile: botProfile(5, 'blaster', ['shield'], ['hull', 'reaction', 'armor'], ['damage', 'cooldown']) },

@@ -55,9 +55,17 @@ describe('Scatter', () => {
     expect(pellets.every((p) => p >= 0 && p <= 5)).toBe(true);
   });
 
-  it('cannot hit beyond its short range', () => {
-    const out = run(corridor(5), [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle }], 100);
-    expect(damages(out, 1)).toEqual([]);
+  it('cannot hit beyond its short range, and does not waste shots trying', () => {
+    // Five tiles apart across water, so A cannot close in.
+    const map = parseMap(['########', '#.~~~~.#', '########'], [spawnAt(1, 1, 0), spawnAt(6, 1, 180)]);
+    const out = run(map, [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle }], 200);
+    expect(out.events.some((e) => e.robot === 0 && e.type === 'aware')).toBe(true);
+    expect(out.events.filter((e) => e.robot === 0 && (e.type === 'windup' || e.type === 'shot'))).toEqual([]);
+  });
+
+  it('Fire closes in when the target is out of range', () => {
+    const out = run(corridor(6), [{ name: 'A', brain: duelist, gun: SCATTER }, { name: 'B', brain: idle }], 200);
+    expect(damages(out, 1).length).toBeGreaterThan(0);
   });
 });
 
@@ -70,7 +78,7 @@ describe('Pulse', () => {
   });
 
   it('overheats under sustained fire and locks until fully cooled', () => {
-    const out = run(corridor(3), [{ name: 'A', brain: duelist, gun: PULSE }, { name: 'B', brain: idle, stats: { hull: 2000 } }], 400);
+    const out = run(corridor(3), [{ name: 'A', brain: duelist, gun: PULSE }, { name: 'B', brain: idle, stats: { hull: 2000 } }], 800);
     const over = out.events.find((e) => e.robot === 0 && e.type === 'overheat');
     expect(over).toBeDefined();
     const nextWindup = out.events.find((e) => e.robot === 0 && e.type === 'windup' && e.tick > over!.tick)!;

@@ -144,7 +144,7 @@ export const SENSORS: readonly SensorDef[] = [
 ];
 
 export const ACTIONS: readonly ActionDef[] = [
-  { kind: 'fire', label: 'Fire', help: 'Stop, turn toward the enemy and shoot when aimed.' },
+  { kind: 'fire', label: 'Fire', help: 'Turn toward the enemy and shoot when aimed and in range. If it is out of range, close in first.' },
   { kind: 'charge', label: 'Charge', help: 'Drive toward the enemy, or to where it was last seen.' },
   { kind: 'chase', label: 'Chase', help: 'Go to where the enemy was last seen, then explore.' },
   { kind: 'retreat', label: 'Retreat', help: "Get to the nearest known tile out of the enemy's line of sight. Backs away at half speed when that keeps the front toward the enemy." },
