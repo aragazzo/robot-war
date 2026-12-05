@@ -215,6 +215,12 @@ const CONTAINER_COLORS = [0xc0483a, 0x2f6ea8, 0x3f8f5a, 0xd08a2e, 0x7a5aa6];
 const HOUSE_COLORS = [0xd9c9a8, 0xcfa07a, 0xb9c2c9, 0xd7b98c, 0xc9a9a0];
 const ROOF_COLORS = [0xa5553c, 0x6a7078, 0x8a4a3a, 0x59616b, 0x9a6040];
 
+const ROBOT_SCALE = 1.25; // robots are drawn a little larger than their collision size, to read well
+type GunKind = 'blaster' | 'scatter' | 'pulse';
+const gunKind = (gun: Gun): GunKind => (gun.pellets > 1 ? 'scatter' : gun.heatPerShot > 0 ? 'pulse' : 'blaster');
+/** How far in front of the robot each gun's muzzle is, in tiles before scaling. */
+const MUZZLE: Record<GunKind, number> = { blaster: 0.84, scatter: 0.6, pulse: 0.78 };
+
 export const ROBOT_COLORS = [0x38d6e8, 0xff8a3d] as const;
 const CONE_COLORS = { unaware: 0xbfd0e6, reacting: 0xffd24a, aware: 0xff4d4d } as const;
 
@@ -884,74 +890,195 @@ export class MatchScene extends Phaser.Scene {
 
   // ---------- Robots ----------
 
-  /** A small tank: tracks, hull, turret and barrel, in its team colour. */
+  /** A circle of points at a height, for discs and cylinders. */
+  private ring(cx: number, cy: number, rad: number, z: number, n = 16): P[] {
+    const pts: P[] = [];
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      pts.push(this.pt(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, z));
+    }
+    return pts;
+  }
+
+  /** An upright cylinder: stacked discs, darker toward the bottom, with a lighter top. */
+  private cyl(g: G, cx: number, cy: number, rad: number, z0: number, z1: number, top: number, side: number): void {
+    const steps = 4;
+    for (let k = 0; k <= steps; k++) this.quad(g, this.ring(cx, cy, rad, z0 + ((z1 - z0) * k) / steps), shade(side, 0.75 + (0.25 * k) / steps));
+    this.quad(g, this.ring(cx, cy, rad, z1), top);
+  }
+
+  /**
+   * A battle robot: tracked chassis with team-coloured fenders, a round head with a glowing visor
+   * that shows what it knows (pale: unaware, amber: reacting, red: aware), an antenna, a ring of
+   * team light on the ground, and a gun shaped by its weapon.
+   */
   private drawRobot(g: G, i: number, p: Pose, tick: number, time: number): void {
     const r = this.replay!;
     const u = this.u;
+    const K = ROBOT_SCALE;
+    const iso = this.mode === 'iso';
     const dead = p.hp <= 0;
     const team = ROBOT_COLORS[i];
-    const body = dead ? 0x3a3d42 : team;
-    const metal = dead ? 0x2a2c30 : 0x39414d;
+    const body = dead ? 0x34373c : team;
+    const dark = dead ? 0x1c1e21 : 0x1b222d;
+    const plate = dead ? 0x26282c : 0x2c3542;
+    const steel = dead ? 0x2e3034 : 0x9aa6b8;
+    const kind = gunKind(r.guns[i]);
     const h = Phaser.Math.DegToRad(p.heading);
+    const cos = Math.cos(h);
+    const sin = Math.sin(h);
+    const frames = r.out.frames;
     const c = this.pt(p.x, p.y);
+    const at = (f: number, s: number, z: number) => this.pt(p.x + (cos * f - sin * s) * K, p.y + (sin * f + cos * s) * K, z);
+    const ob = (f0: number, f1: number, s0: number, s1: number, z0: number, z1: number, top: number, side: number) =>
+      this.obox(g, p.x, p.y, h, f0 * K, f1 * K, Math.min(s0, s1) * K, Math.max(s0, s1) * K, z0, z1, top, side);
 
-    // Shadow.
-    g.fillStyle(0x000000, 0.32);
-    g.fillEllipse(c.x + 2 * u, c.y + 1.5 * u, 36 * u, (this.mode === 'iso' ? 19 : 30) * u);
+    // Dust kicked up behind a moving robot.
+    if (!dead) {
+      for (const back of [4, 8, 12, 16]) {
+        const q = frames[tick - back]?.robots[i];
+        if (!q) continue;
+        const qx = q.x / TILE;
+        const qy = q.y / TILE;
+        if (Math.hypot(qx - p.x, qy - p.y) < 0.15) continue;
+        const d = this.pt(qx, qy, 2);
+        g.fillStyle(0xe6dfd0, 0.2 * (1 - back / 20));
+        g.fillCircle(d.x, d.y, (3 + back * 0.4) * u);
+      }
+    }
 
-    // Recoil: the barrel kicks back just after a shot.
+    // Shadow, and a ring of team light on the ground.
+    const rw = 48 * u;
+    const rh = (iso ? 24 : 44) * u;
+    g.fillStyle(0x000000, 0.34);
+    g.fillEllipse(c.x + 2 * u, c.y + 1.5 * u, rw * 0.9, rh * 0.9);
+    if (!dead) {
+      const pulse = 0.5 + 0.5 * Math.sin(time * 4 + i * 2);
+      g.fillStyle(team, 0.12 + 0.06 * pulse);
+      g.fillEllipse(c.x, c.y, rw, rh);
+      g.lineStyle(1.6 * u, team, 0.55 + 0.3 * pulse);
+      g.strokeEllipse(c.x, c.y, rw, rh);
+    }
+
+    // Recoil and muzzle flash timing.
     let recoil = 0;
     let flash = -1;
     for (const s of r.shots) {
       if (s.robot !== i) continue;
       const age = this.t - s.tick;
-      if (age >= 0 && age < 5) recoil = Math.max(recoil, (1 - age / 5) * 0.12);
-      if (age >= 0 && age < 2.2) flash = age;
+      if (age >= 0 && age < 6) recoil = Math.max(recoil, (1 - age / 6) * 0.13);
+      if (age >= 0 && age < 2.4) flash = age;
     }
 
-    // Tracks: the far one first.
-    const trackY = (s: number) => this.pt(p.x - Math.sin(h) * s * 0.29, p.y + Math.cos(h) * s * 0.29).y;
-    const sideNear = trackY(1) >= trackY(-1) ? 1 : -1;
-    for (const s of [-sideNear, sideNear]) {
-      this.obox(g, p.x, p.y, h, -0.44, 0.44, s * 0.22, s * 0.36, 0, 7, shade(metal, 1.25), metal);
+    // Tracks (far one first), with treads that roll as it drives, under team-coloured fenders.
+    const trackY = (s: number) => at(0, s * 0.31, 0).y;
+    const near = trackY(1) >= trackY(-1) ? 1 : -1;
+    const roll = (((p.x * cos + p.y * sin) * 5) % 1 + 1) % 1;
+    for (const s of [-near, near]) {
+      ob(-0.47, 0.47, s * 0.24, s * 0.385, 0, 7, plate, dark);
+      for (let k = 0; k < 6; k++) {
+        const f = -0.45 + ((k + roll) / 6) * 0.9;
+        this.line(g, at(f, s * 0.25, 7.2), at(f, s * 0.375, 7.2), 0.9, dead ? 0x3a3d42 : 0x5d6a7d, 0.95);
+      }
+      ob(-0.4, 0.4, s * 0.235, s * 0.4, 7.4, 8.8, shade(body, 0.8), shade(body, 0.55));
     }
-    // Hull, with a lighter deck.
-    this.obox(g, p.x, p.y, h, -0.4, 0.4, -0.24, 0.24, 3, 11, shade(body, 0.92), shade(body, 0.68));
-    if (!dead) this.obox(g, p.x, p.y, h, -0.36, -0.22, -0.16, 0.16, 11, 12.5, shade(metal, 1.4), metal); // engine deck
 
-    const barrel = () => {
+    // Chassis: engine block at the back, hull, sloped nose, and a bright stripe down the spine.
+    ob(-0.47, -0.34, -0.2, 0.2, 3, 10, plate, dark);
+    if (!dead) {
+      for (const s of [-0.1, 0.1]) {
+        const e = at(-0.475, s, 7);
+        g.fillStyle(0xffa64a, 0.9);
+        g.fillCircle(e.x, e.y, 1.7 * u);
+      }
+    }
+    ob(-0.36, 0.34, -0.24, 0.24, 3, 11.5, shade(body, 0.96), shade(body, 0.66));
+    ob(0.34, 0.48, -0.2, 0.2, 3, 8.5, shade(body, 1.2), shade(body, 0.76));
+    ob(-0.34, 0.34, -0.035, 0.035, 11.5, 12.1, shade(body, 1.7), shade(body, 1.3));
+    // Armor shows as steel plates bolted to the sides.
+    if (r.stats[i].armor > 0 && !dead) for (const s of [-near, near]) ob(-0.28, 0.28, s * 0.24, s * 0.31, 8.8, 13, steel, shade(steel, 0.68));
+
+    // Head and gun. The head bobs a little while it lives.
+    const bob = dead ? 0 : 0.7 * Math.sin(time * 3 + i);
+    const z0 = 11.5 + bob;
+    const zTop = z0 + 6.5;
+    const hx = p.x - cos * 0.02 * K;
+    const hy = p.y - sin * 0.02 * K;
+    const zg = z0 + 1.6;
+    const muzzleF = MUZZLE[kind];
+    const gunArt = () => {
       if (dead) return;
-      this.obox(g, p.x, p.y, h, 0.12 - recoil, 0.74 - recoil, -0.045, 0.045, 13.5, 16.5, shade(metal, 1.5), shade(metal, 1.1));
+      if (kind === 'scatter') {
+        // Two short, wide barrels.
+        for (const s of [-1, 1]) ob(0.1 - recoil, muzzleF - recoil, s * 0.02, s * 0.1, zg - 0.4, zg + 3.4, shade(steel, 1.15), shade(steel, 0.6));
+        ob(0.1, 0.24, -0.12, 0.12, zg - 0.8, zg + 3.8, plate, dark);
+      } else if (kind === 'pulse') {
+        // A slim barrel with glowing coils that redden as the gun heats.
+        const heat = frames[tick].robots[i].heat / 100;
+        const glow = Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(0x9ff3ff), Phaser.Display.Color.ValueToColor(0xff5a2a), 100, Math.round(Math.min(1, heat) * 100));
+        const coil = Phaser.Display.Color.GetColor(glow.r, glow.g, glow.b);
+        ob(0.1 - recoil * 0.4, muzzleF - recoil * 0.4, -0.028, 0.028, zg + 0.2, zg + 2.8, shade(steel, 1.1), shade(steel, 0.6));
+        for (const f of [0.3, 0.44, 0.58]) ob(f, f + 0.05, -0.06, 0.06, zg - 0.5, zg + 3.5, coil, shade(coil, 0.7));
+      } else {
+        // One long barrel with a muzzle brake.
+        ob(0.1 - recoil, muzzleF - 0.1 - recoil, -0.04, 0.04, zg, zg + 3, shade(steel, 1.15), shade(steel, 0.6));
+        ob(muzzleF - 0.14 - recoil, muzzleF - recoil, -0.068, 0.068, zg - 0.7, zg + 3.7, plate, dark);
+      }
     };
-    const turret = () => {
+    const head = () => {
       if (dead) {
-        // The turret is blown askew.
-        this.obox(g, p.x + 0.12, p.y - 0.05, h + 0.9, -0.16, 0.16, -0.14, 0.14, 8, 13, shade(body, 1.2), body);
+        // The head is blown off and lies beside the wreck.
+        this.cyl(g, p.x + 0.28, p.y - 0.12, 0.15 * K, 0, 4.5, shade(body, 1.2), body);
+        this.cyl(g, hx, hy, 0.19 * K, 11.5, 12.6, dark, dark);
         return;
       }
-      this.obox(g, p.x, p.y, h, -0.2, 0.18, -0.17, 0.17, 11, 18, shade(body, 1.18), shade(body, 0.85));
-      const light = this.pt(p.x - Math.cos(h) * 0.1, p.y - Math.sin(h) * 0.1, 18);
-      g.fillStyle(0xffffff, 0.9);
-      g.fillCircle(light.x, light.y, 1.6 * u);
+      this.cyl(g, hx, hy, 0.2 * K, z0, z0 + 1.3, plate, dark); // collar
+      this.cyl(g, hx, hy, 0.17 * K, z0 + 1.3, zTop, shade(body, 1.22), shade(body, 0.86));
+      this.quad(g, this.ring(hx - 0.02, hy - 0.02, 0.085 * K, zTop + 0.2, 12), shade(body, 1.6), 0.9);
+      // Visor: a glowing arc across the front of the head.
+      const eye = p.perception === 'aware' ? 0xff4d4d : p.perception === 'reacting' ? 0xffd24a : 0xd8fbff;
+      const arc: P[] = [];
+      for (let dgr = -55; dgr <= 55; dgr += 11) {
+        const a = h + Phaser.Math.DegToRad(dgr);
+        arc.push(this.pt(hx + Math.cos(a) * 0.15 * K, hy + Math.sin(a) * 0.15 * K, zTop + 0.4));
+      }
+      g.lineStyle(5 * u, eye, 0.35);
+      g.strokePoints(arc as Phaser.Math.Vector2[], false);
+      g.lineStyle(2.4 * u, eye, 1);
+      g.strokePoints(arc as Phaser.Math.Vector2[], false);
+      // Antenna with a blinking tip.
+      const a0 = at(-0.13, 0.09, zTop);
+      const a1 = at(-0.13, 0.09, zTop + 11);
+      g.lineStyle(Math.max(1, u), steel, 1);
+      g.lineBetween(a0.x, a0.y, a1.x, a1.y);
+      g.fillStyle(team, 0.55 + 0.45 * Math.sin(time * 6 + i * 3));
+      g.fillCircle(a1.x, a1.y, 2 * u);
     };
-    // The barrel is behind the turret when it points away from the camera.
-    const muzzle = this.pt(p.x + Math.cos(h) * 0.74, p.y + Math.sin(h) * 0.74, 15);
-    const mount = this.pt(p.x, p.y, 15);
+    // The gun is behind the head when it points away from the camera.
+    const muzzle = at(muzzleF, 0, zg + 1.5);
+    const mount = at(0, 0, zg + 1.5);
     if (muzzle.y < mount.y) {
-      barrel();
-      turret();
+      gunArt();
+      head();
     } else {
-      turret();
-      barrel();
+      head();
+      gunArt();
     }
 
-    // Muzzle flash.
+    // Muzzle flash, shaped by the gun.
     if (flash >= 0 && !dead) {
-      const k = 1 - flash / 2.2;
-      g.fillStyle(0xfff3b0, 0.95 * k);
-      g.fillCircle(muzzle.x, muzzle.y, (4 + 6 * k) * u);
+      const k = 1 - flash / 2.4;
+      const size = kind === 'scatter' ? 1.5 : kind === 'pulse' ? 0.7 : 1;
+      g.fillStyle(kind === 'pulse' ? 0x9ff3ff : 0xffe9a0, 0.9 * k);
+      g.fillCircle(muzzle.x, muzzle.y, (4 + 7 * k) * u * size);
       g.fillStyle(0xffffff, k);
-      g.fillCircle(muzzle.x, muzzle.y, (2 + 2.5 * k) * u);
+      g.fillCircle(muzzle.x, muzzle.y, (2 + 3 * k) * u * size);
+      if (kind !== 'pulse') {
+        // A spike of flame along the barrel line.
+        const tip = at(muzzleF + 0.22 * k * size, 0, zg + 1.5);
+        g.lineStyle(3 * u * size * k, 0xfff3b0, k);
+        g.lineBetween(muzzle.x, muzzle.y, tip.x, tip.y);
+      }
     }
 
     // Hit flash.
@@ -959,38 +1086,44 @@ export class MatchScene extends Phaser.Scene {
       if (r.hitTicks[i].has(tick - k)) {
         const m = this.pt(p.x, p.y, 10);
         g.lineStyle(2.5 * u, 0xffffff, 0.9 * (1 - k / 4));
-        g.strokeCircle(m.x, m.y, (11 + k * 3) * u);
+        g.strokeCircle(m.x, m.y, (13 + k * 3) * u);
         g.fillStyle(0xffd24a, 0.5 * (1 - k / 4));
-        g.fillCircle(m.x, m.y, (6 + k) * u);
+        g.fillCircle(m.x, m.y, (7 + k) * u);
         break;
       }
     }
 
     // Shield: a glowing arc wall across the front.
-    if (!dead && r.out.frames[tick].robots[i].shield) {
+    if (!dead && frames[tick].robots[i].shield) {
       const blocked = [0, 1, 2].some((k) => r.blockTicks[i].has(tick - k));
       const lo: P[] = [];
       const hi: P[] = [];
       for (let dgr = -45; dgr <= 45; dgr += 15) {
         const a = h + Phaser.Math.DegToRad(dgr);
-        lo.push(this.pt(p.x + Math.cos(a) * 0.62, p.y + Math.sin(a) * 0.62, 1));
-        hi.push(this.pt(p.x + Math.cos(a) * 0.62, p.y + Math.sin(a) * 0.62, 24));
+        lo.push(this.pt(p.x + Math.cos(a) * 0.78, p.y + Math.sin(a) * 0.78, 1));
+        hi.push(this.pt(p.x + Math.cos(a) * 0.78, p.y + Math.sin(a) * 0.78, 26));
       }
-      this.quad(g, [...lo, ...hi.reverse()], 0x7fd4ff, blocked ? 0.55 : 0.25 + 0.06 * Math.sin(time * 8));
+      this.quad(g, [...lo, ...[...hi].reverse()], 0x7fd4ff, blocked ? 0.55 : 0.25 + 0.06 * Math.sin(time * 8));
       g.lineStyle((blocked ? 3 : 1.6) * u, 0xd6f3ff, blocked ? 1 : 0.85);
       g.strokePoints(hi as Phaser.Math.Vector2[], false);
     }
 
     // Smoke: from a wreck, a badly hurt robot, or an overheated gun.
-    const heat = r.out.frames[tick].robots[i].heat;
+    const heat = frames[tick].robots[i].heat;
     const hurt = !dead && p.hp / r.stats[i].hull < 0.35;
     if (dead || hurt || heat >= 100) {
       const n = dead ? 5 : 3;
       for (let k = 0; k < n; k++) {
         const ph = (time * (dead ? 0.45 : 0.7) + k / n) % 1;
-        const m = this.pt(p.x + 0.12 * Math.sin(k * 2.1 + ph * 3), p.y - 0.05, 14 + ph * (dead ? 46 : 30));
+        const m = this.pt(p.x + 0.12 * Math.sin(k * 2.1 + ph * 3), p.y - 0.05, 16 + ph * (dead ? 46 : 30));
         g.fillStyle(heat >= 100 && !dead && !hurt ? 0xe8eef5 : dead ? 0x2b2b2b : 0x555555, (1 - ph) * (dead ? 0.55 : 0.4));
         g.fillCircle(m.x, m.y, (3 + ph * (dead ? 9 : 6)) * u);
+      }
+      // Sparks crackle on a badly hurt robot.
+      if (hurt && Math.sin(time * 23 + i) > 0.6) {
+        const m = this.pt(p.x + 0.2 * Math.sin(time * 31), p.y + 0.2 * Math.cos(time * 17), 12);
+        g.fillStyle(0xfff3b0, 1);
+        g.fillCircle(m.x, m.y, 1.8 * u);
       }
     }
   }
@@ -1003,8 +1136,9 @@ export class MatchScene extends Phaser.Scene {
     const gun = r.guns[s.robot];
     const from = r.out.frames[s.tick].robots[s.robot];
     const h = Phaser.Math.DegToRad(from.heading);
-    const fx = from.x / TILE + Math.cos(h) * 0.74;
-    const fy = from.y / TILE + Math.sin(h) * 0.74;
+    const reach = MUZZLE[gunKind(gun)] * ROBOT_SCALE;
+    const fx = from.x / TILE + Math.cos(h) * reach;
+    const fy = from.y / TILE + Math.sin(h) * reach;
     const tx = s.to.x / TILE;
     const ty = s.to.y / TILE;
     const team = ROBOT_COLORS[s.robot];
@@ -1090,7 +1224,7 @@ export class MatchScene extends Phaser.Scene {
       }
       const p = poses[i];
       const dead = p.hp <= 0;
-      const top = this.pt(p.x, p.y, 34);
+      const top = this.pt(p.x, p.y, 44);
       const w = 34 * u;
       const hgt = 6 * u;
       const x0 = top.x - w / 2 + 6 * u;

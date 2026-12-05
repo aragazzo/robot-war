@@ -305,8 +305,10 @@ buildings, since the art reads shapes and both are 2 x 2 blocks.
 default on phones. Each map has its own look, read from the shapes on it: Depot has asphalt, metal warehouses, coloured
 shipping containers and an office block; Crossing has grass, brick houses and a river with plank bridges; Ruins has
 ragged stone on bare earth; Plaza has paving and town houses with lit windows; Outskirts has fields, hedges, barns,
-hay bales and copses of trees. Robots are small tanks (tracks, hull, turret, a barrel that recoils) in their team
-colour, hidden by buildings in front of them. Effects: muzzle flashes, bolts that travel, impact sparks, shield walls,
+hay bales and copses of trees. Robots are tracked battle bots in their team colour, hidden by buildings in front of them: rolling treads under
+fenders, a round head with a glowing visor (pale, amber or red as it goes from unaware to reacting to aware), an
+antenna, a ring of team light on the ground, and a gun shaped by the weapon (the Blaster's long barrel with a muzzle
+brake, the Scatter's twin barrels, the Pulse's coils that redden with heat). Armor shows as steel side plates. Effects: muzzle flashes, bolts that travel, impact sparks, shield walls,
 repair sparkles, smoke from hurt robots and overheated guns, an explosion and a wreck, flames on burning ground,
 ripples on water, and a "?" then "!" over a robot as it spots the enemy and becomes Aware.
 All art is drawn in code in `packages/client/src/scene.ts` (no image files), so a bought tile and robot pack can
