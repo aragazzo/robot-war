@@ -536,7 +536,7 @@ function ensureGame(): void {
     parent: 'game',
     width: size.width,
     height: size.height,
-    backgroundColor: '#0a0c10',
+    transparent: true,
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     scene: MatchScene,
     banner: false,

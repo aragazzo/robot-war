@@ -301,10 +301,16 @@ buildings, since the art reads shapes and both are 2 x 2 blocks.
 
 ### Isometric view and tour
 
-**Isometric view.** Walls as shaded blocks, robots as small tanks with a turret and barrel showing their heading,
-depth-sorted, with an outline when a robot stands behind a wall; cones, fog, burning rings, shots, shields and HP bars
-are projected too. The 2D view stays as a toggle ("Camera"), the default on phones where the isometric map gets small.
-All art is drawn in code in `packages/client/src/scene.ts`, so a bought tile and robot pack can replace it there.
+**Match view.** Two cameras ("Camera" toggle) over the same art: isometric, and top-down with a little height, the
+default on phones. Each map has its own look, read from the shapes on it: Depot has asphalt, metal warehouses, coloured
+shipping containers and an office block; Crossing has grass, brick houses and a river with plank bridges; Ruins has
+ragged stone on bare earth; Plaza has paving and town houses with lit windows; Outskirts has fields, hedges, barns,
+hay bales and copses of trees. Robots are small tanks (tracks, hull, turret, a barrel that recoils) in their team
+colour, hidden by buildings in front of them. Effects: muzzle flashes, bolts that travel, impact sparks, shield walls,
+repair sparkles, smoke from hurt robots and overheated guns, an explosion and a wreck, flames on burning ground,
+ripples on water, and a "?" then "!" over a robot as it spots the enemy and becomes Aware.
+All art is drawn in code in `packages/client/src/scene.ts` (no image files), so a bought tile and robot pack can
+replace it there. The ground and blocks are drawn once and only redrawn when the fog view reveals more.
 
 **Onboarding tour.** New players get an 11-step tour: the brain, conditions, the Processor budget, a practice fight
 (pressing Practice themselves), the vision cones, the Trace tab, the Garage, a first challenge against the Rookie Camper,
