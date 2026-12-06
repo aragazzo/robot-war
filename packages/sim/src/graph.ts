@@ -473,7 +473,7 @@ export const TEMPLATES: { key: string; name: string; description: string; make: 
   {
     key: 'medic',
     name: 'Medic',
-    description: 'Hunter that uses its repair kit below half hull. Needs Repair kit and 10 nodes.',
+    description: 'Hunter that uses its repair kit below half hull. Needs Repair kit and 12 nodes.',
     make: template(() =>
       root([
         when('repairReady', [when('myHpBelow', [act('repair')], 50)]),

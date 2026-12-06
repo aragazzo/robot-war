@@ -3,6 +3,8 @@
 A 1v1 game where players design a robot's behavior and loadout, then watch it fight in a maze.
 This repo holds milestones 1 to 5: the deterministic match simulation, the match viewer (isometric and 2D), the behavior graph editor, upgrades and levels, the online layer (accounts, async ranked matches against other players' builds, ratings, replays with a graph trace), and the closed-test pass: five battle maps, the shrinking maze, a balance harness and passes, and an onboarding tour.
 
+For the game itself (rules, numbers, maps, modes) in one place, see [docs/GAME.md](docs/GAME.md).
+
 ## Layout
 
 - `packages/sim` - the simulation core. Plain TypeScript, no runtime dependencies, integer math only.
